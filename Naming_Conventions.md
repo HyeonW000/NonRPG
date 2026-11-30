@@ -35,6 +35,7 @@
 | 한손검 | `Sword` | `SwordShield` (방패와 함께) | `Weapon.Type.Sword` | `Sword` |
 | 양손 대검 | `GreatSword` | `GreatSword` | `Weapon.Type.GreatSword` | `GreatSword` |
 | 방패 | `Shield` | (한손검 자세에 포함) | `Weapon.Type.Shield` | `Shield` |
+| 검방패 (한손검 + 방패를 아이템 하나로, 2026-11-28) | `SwordShield` | `SwordShield` | `Weapon.Type.Sword` + `Weapon.Type.Shield` | 칼 `Sword`, 방패 `Shield` |
 | 지팡이 | `Staff` | `Staff` | `Weapon.Type.Staff` | `Staff` |
 | 맨손 | | `Unarmed` | | |
 
@@ -93,7 +94,7 @@
 
 | 분류 | 형식 | 예 |
 |---|---|---|
-| 무기 | `무기타입_재질` (무기타입은 2장 표의 EWeaponType 이름) | `Sword_Iron`, `GreatSword_Bronze`, `Shield_Wood`, `Staff_Wood` |
+| 무기 | `무기타입_재질` (무기타입은 2장 표의 EWeaponType 이름) | `SwordShield_Iron`, `GreatSword_Bronze`, `Staff_Wood` |
 | 방어구 | `부위_재질` (부위는 EEquipmentSlot 이름: Head / Chest / Legs / Hands / Feet) | `Head_Iron`, `Chest_Leather`, `Hands_Leather`, `Feet_Plate` |
 | 장신구 | `Necklace_` / `Earring_` / `Ring_` + 이름 | `Ring_Ruby` |
 | 소모품 | `종류_효과_크기` | `Potion_HP_Small`, `Potion_MP_Large`, `Scroll_Return` |
@@ -101,7 +102,7 @@
 | 퀘스트·기타 | `Quest_이름` / `Key_이름` | `Quest_OldLetter`, `Key_Dungeon01` |
 
 * 재질 단어: 금속 `Bronze` < `Iron` < `Steel`..., 방어구 재질 `Plate` / `Chain` / `Leather` / `Robe`, 나무 `Wood`.
-* 같은 종류·재질에 여러 개가 필요하면 고유 이름을 붙인다 (`Sword_Iron_Knight`). 뜻 없는 번호(`Potion1`)는 쓰지 않는다. 번호는 순서 자체가 뜻일 때만 (`Key_Dungeon01`).
+* 같은 종류·재질에 여러 개가 필요하면 고유 이름을 붙인다 (`SwordShield_Iron_Knight`). 뜻 없는 번호(`Potion1`)는 쓰지 않는다. 번호는 순서 자체가 뜻일 때만 (`Key_Dungeon01`).
 * 등급(Rarity)은 ID에 넣지 않는다 (데이터 컬럼). 강화 수치, 랜덤 옵션도 ID가 아니라 아이템 인스턴스 데이터.
 * 한 번 정한 ID는 바꾸지 않는다. 세이브(인벤토리·장비·퀵슬롯), 드롭 테이블, 상점 목록이 참조한다.
 * 대소문자만 다른 두 ID를 만들지 않는다. FName은 대소문자를 구분하지 않아 `Greatsword_Bronze`와 `GreatSword_Bronze`를 같은 ID로 본다.
@@ -123,8 +124,33 @@
 | 2026-11-26 | `Potion` (초록 아이콘, 몬스터 드롭) | `Potion_HP_Small` |
 | 2026-11-26 | `Potion1` (빨강 아이콘, 상점) | `Potion_HP_Medium` |
 | 2026-11-26 | `Helm` | `Head_Iron` |
+| 2026-11-28 | `Sword_Iron` | `SwordShield_Iron` (칼과 방패를 아이템 하나로) |
+| 2026-11-28 | `Shield_Wood` | 삭제 (세이브 버전 2 변환에서 제거) |
 
-`Sword_Iron`은 규칙과 같아서 그대로. `Potion_HP_Small`과 `Potion_HP_Medium`은 지금 효과 수치가 같음 (둘 다 기본 30% 회복) — 회복량을 나눌 때 데이터만 고치면 된다.
+`Potion_HP_Small`과 `Potion_HP_Medium`은 지금 효과 수치가 같음 (둘 다 기본 30% 회복) — 회복량을 나눌 때 데이터만 고치면 된다.
+
+### 세트 ID [확정, 2026-11-30 데이터 적용]
+
+DT_ItemData의 `SetId` = DT_SetData의 행 이름. 화면용 세트 이름과 단계별 효과는 DT_SetData에 세트마다 한 번만 적는다. 세트 효과는 방어구와 장신구에만 둔다 (설계서 10장). 무기는 `bIsSetItem`을 끈다.
+
+| 종류 | 형식 | 예 |
+|---|---|---|
+| 방어구 세트 | `Set_재질_이름` (재질은 `Plate` / `Chain` / `Leather` / `Robe`) | `Set_Plate_Soldier` |
+| 장신구 세트 | `Set_Accessory_이름` | `Set_Accessory_Moon` |
+
+* 세트 방어구의 아이템 ID는 뒷부분을 세트 ID와 똑같이 쓴다: `Set_Plate_Soldier` → `Head_Plate_Soldier`, `Chest_Plate_Soldier`, `Feet_Plate_Soldier`.
+* 뜻 없는 번호(`1`)와 등급(Rarity)은 넣지 않는다.
+* 세트 ID는 세이브에 들어가지 않으므로 아이템 ID와 달리 바꿔도 세이브 변환이 필요 없다. 같은 세트의 모든 행을 함께 바꾼다.
+* 재질별 이름 [제안]:
+
+| 재질 | 초급 | 중급 | 상급 |
+|---|---|---|---|
+| 판금 | `Set_Plate_Soldier` (졸병) | `Set_Plate_Officer` (무관) | `Set_Plate_General` (장수) |
+| 사슬 | `Set_Chain_Vest` (사슬 조끼) | `Set_Chain_Guard` (경번갑) | `Set_Chain_Royal` (장식 경번갑) |
+| 가죽 | `Set_Leather_Scout` (가죽 철릭) | `Set_Leather_Hunter` (사냥꾼 피갑) | `Set_Leather_Tiger` (범가죽) |
+| 로브 | `Set_Robe_Novice` (수행승) | `Set_Robe_WarriorMonk` (승병) | `Set_Robe_Guardian` (사천왕) |
+
+* [정리 필요] `Head_Iron`은 `Set_Plate_Soldier`에 넣어 두었지만 아이템 ID는 아직 옛 이름. 졸병 방어구를 만들 때 `Head_Plate_Soldier`로 바꿀지 정한다.
 
 ## 5. 변수·함수
 
