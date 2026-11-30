@@ -48,6 +48,29 @@ bool UNonSaveGame::MigrateFromOldVersion()
         SaveVersion = 1;
     }
 
+    // 1 -> 2: 방패는 이제 한손검+방패 세트 무기의 일부. 따로 있던 방패와 보조 무기 슬롯 장착을 지운다
+    //         (한손검 Sword_Iron은 아이템 ID 변환에서 SwordShield_Iron으로 바뀜)
+    if (SaveVersion < 2)
+    {
+        auto IsOldShield = [](FName Id)
+        {
+            return NonItemIds::Redirect(Id) == FName(TEXT("Shield_Wood"));
+        };
+        InventoryItems.RemoveAll([&](const FInventorySaveData& Data) { return IsOldShield(Data.ItemId); });
+        EquippedItems.RemoveAll([&](const FEquipmentSaveData& Data)
+        {
+            return Data.Slot == EEquipmentSlot::WeaponSub || IsOldShield(Data.ItemId);
+        });
+        for (FQuickSlotSaveData& Data : QuickSlots)
+        {
+            if (IsOldShield(Data.ItemId))
+            {
+                Data.ItemId = NAME_None;
+            }
+        }
+        SaveVersion = 2;
+    }
+
     return true;
 }
 

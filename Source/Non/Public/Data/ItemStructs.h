@@ -45,15 +45,6 @@ struct NON_API FConsumableEffect {
 };
 
 USTRUCT(BlueprintType)
-struct NON_API FSetBonusEntry {
-  GENERATED_BODY()
-  UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 PiecesRequired = 2;
-  UPROPERTY(EditAnywhere, BlueprintReadOnly)
-  FGameplayTag BonusEffectTag; // ex) Data.Item.Set.Bonus.HP
-                               // 필요 시 EffectValue/Duration 등 추가
-};
-
-USTRUCT(BlueprintType)
 struct NON_API FItemRow : public FTableRowBase {
   GENERATED_BODY()
 
@@ -120,6 +111,19 @@ struct NON_API FItemRow : public FTableRowBase {
   UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Equipment", meta = (EditCondition = "ItemType == EItemType::Equipment", EditConditionHides))
   TSoftObjectPtr<UStaticMesh> StaticMesh;
 
+  // ── 왼손 장비 (한손검+방패 세트의 방패) ── 같은 EquipActorClass로 액터를 하나 더 만들어 붙인다
+  UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Equipment|Offhand", meta = (EditCondition = "ItemType == EItemType::Equipment", EditConditionHides))
+  TSoftObjectPtr<USkeletalMesh> OffhandSkeletalMesh;
+
+  UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Equipment|Offhand", meta = (EditCondition = "ItemType == EItemType::Equipment", EditConditionHides))
+  TSoftObjectPtr<UStaticMesh> OffhandStaticMesh;
+
+  // 왼손 장비 납도 위치 (비우면 UEquipmentComponent::DefaultOffhandSheathSocket)
+  UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Equipment|Offhand", meta = (EditCondition = "ItemType == EItemType::Equipment", EditConditionHides))
+  FName OffhandAttachSocket = NAME_None;
+
+  bool HasOffhand() const { return !OffhandSkeletalMesh.IsNull() || !OffhandStaticMesh.IsNull(); }
+
   UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Equipment", meta = (EditCondition = "ItemType == EItemType::Equipment", EditConditionHides)) 
   FEquipmentStatBlock StatBlock;
 
@@ -132,10 +136,7 @@ struct NON_API FItemRow : public FTableRowBase {
   bool bIsSetItem = false;
 
   UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Equipment|SetBonus", meta = (EditCondition = "ItemType == EItemType::Equipment && bIsSetItem", EditConditionHides)) 
-  FName SetId; // 세트 식별용 아이디
-  
-  UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Equipment|SetBonus", meta = (EditCondition = "ItemType == EItemType::Equipment && bIsSetItem", EditConditionHides)) 
-  TArray<FSetBonusEntry> SetBonuses;
+  FName SetId; // 세트 ID = DT_SetData 행 이름 (표시 이름과 효과는 DT_SetData에 한 번만 적는다)
 
   // ── 소비품 전용 (Consumable) ──────────────────────────────────────────────────
   

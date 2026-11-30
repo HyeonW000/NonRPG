@@ -25,10 +25,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
 	TSubclassOf<class UUserWidget> TitleWidgetClass;
 
-	// [New] 캐릭터 선택 화면 위젯
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
-	TSubclassOf<class UUserWidget> CharacterSelectWidgetClass;
-
 	// [New] 캐릭터 생성 화면 위젯
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
 	TSubclassOf<class UUserWidget> CharacterCreationWidgetClass;
@@ -37,9 +33,14 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "UI")
 	TObjectPtr<class UUserWidget> CurrentWidget;
 
-	// [New] 타이틀 화면에서 호출하면 캐릭터 선택창으로 전환 (BP에서 호출)
+	/** 타이틀을 띄운다. bOpenMenu면 "아무 키"를 건너뛰고 메뉴부터 */
 	UFUNCTION(BlueprintCallable, Category = "UI")
-	void StartCharacterSelect();
+	void ShowTitle(bool bOpenMenu);
+
+	/** 로비에 서 있는 내 캐릭터(LobbyChar0)를 세이브에 맞춘다. 세이브가 없으면 숨김. 캐릭터는 하나라 LobbyChar1·2는 항상 숨김 */
+	UFUNCTION(BlueprintCallable, Category = "UI")
+	void RefreshLobbyCharacter();
+
 
 	// [New] 캐릭터 선택창 -> 캐릭터 생성창으로 전환 (BP에서 호출)
 	// [Fix] 슬롯 번호(0, 1, 2)를 전달받아야 제대로 저장할 수 있음

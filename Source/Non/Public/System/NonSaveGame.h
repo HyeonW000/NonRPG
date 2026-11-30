@@ -10,10 +10,11 @@
  * 세이브 형식 버전. 칸을 추가·변경할 때 올리고 UNonSaveGame::MigrateFromOldVersion에 변환을 추가한다.
  *  0: SaveVersion 칸이 없던 옛 세이브
  *  1: 2026-11-28 — 골드, 저장한 맵, 아이템 고유 ID·강화·칸 번호, 개인 월드 기록, 덧입기 (NON-DIS-2)
+ *  2: 2026-11-28 — 한손검 + 방패 세트 무기: 따로 있던 방패(Shield_Wood)와 보조 무기 슬롯 장착 제거
  */
 namespace NonSaveVersion
 {
-    constexpr int32 Current = 1;
+    constexpr int32 Current = 2;
 }
 
 /**

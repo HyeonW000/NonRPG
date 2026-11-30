@@ -17,14 +17,24 @@ void USaveGameSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
     Super::Initialize(Collection);
     TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &USaveGameSubsystem::AutoSaveTick), TickInterval);
+    FWorldDelegates::OnWorldBeginTearDown.AddUObject(this, &USaveGameSubsystem::OnWorldBeginTearDown);
     FWorldDelegates::OnWorldCleanup.AddUObject(this, &USaveGameSubsystem::OnWorldCleanup);
 }
 
 void USaveGameSubsystem::Deinitialize()
 {
     FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+    FWorldDelegates::OnWorldBeginTearDown.RemoveAll(this);
     FWorldDelegates::OnWorldCleanup.RemoveAll(this);
     Super::Deinitialize();
+}
+
+void USaveGameSubsystem::OnWorldBeginTearDown(UWorld* World)
+{
+    if (bSaveReady && World && World->GetGameInstance() == GetGameInstance())
+    {
+        WriteSave(GetLocalCharacter(), /*bOnlyIfChanged*/ false);
+    }
 }
 
 void USaveGameSubsystem::OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
@@ -88,6 +98,16 @@ UNonSaveGame* USaveGameSubsystem::LoadCharacterSave() const
         return Cast<UNonSaveGame>(UGameplayStatics::LoadGameFromSlot(Backup, 0));
     }
     return nullptr;
+}
+
+void USaveGameSubsystem::KeepRecoveryCopy() const
+{
+    const FString Slot = GetSlotName();
+    TArray<uint8> Bytes;
+    if (!Slot.IsEmpty() && UGameplayStatics::LoadDataFromSlot(Bytes, Slot, 0) && Bytes.Num() > 0)
+    {
+        UGameplayStatics::SaveDataToSlot(Bytes, Slot + TEXT("_Recovery"), 0);
+    }
 }
 
 void USaveGameSubsystem::FillSaveData(UNonSaveGame* SaveInst, ANonCharacterBase* NonChar) const

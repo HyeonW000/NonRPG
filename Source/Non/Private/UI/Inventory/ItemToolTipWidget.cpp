@@ -176,37 +176,36 @@ void UItemToolTipWidget::SetItemData(UInventoryItem* InItem)
     // ── [New] 6. 세트 아이템 정보 가공 및 텍스트 셋팅 ─────────────────
     if (InItem->CachedRow.bIsSetItem)
     {
-        // ── [UX 혁신 3단계] 플레이어 캐릭터로부터 현재 장착한 동일 세트 장비 개수 실시간 카운팅!
+        // 장착 중인 같은 세트 수와 세트 표(DT_SetData) 행
+        const FName SetId = InItem->CachedRow.SetId;
         int32 EquippedSetCount = 0;
+        const FItemSetRow* SetRow = nullptr;
         if (APawn* PlayerPawn = GetOwningPlayerPawn())
         {
-            if (UEquipmentComponent* EquipComp = PlayerPawn->FindComponentByClass<UEquipmentComponent>())
+            if (const UEquipmentComponent* EquipComp = PlayerPawn->FindComponentByClass<UEquipmentComponent>())
             {
-                for (const auto& Pair : EquipComp->Equipped)
-                {
-                    UInventoryItem* EquippedItem = Pair.Value;
-                    if (EquippedItem && EquippedItem->CachedRow.bIsSetItem && EquippedItem->CachedRow.SetId == InItem->CachedRow.SetId)
-                    {
-                        EquippedSetCount++;
-                    }
-                }
+                EquippedSetCount = EquipComp->CountEquippedSetPieces(SetId);
+                SetRow = EquipComp->FindItemSetRow(SetId);
             }
         }
 
-        // 최대 세트 아이템 수(N) 실시간 연산 (기입된 세트 효과 중 최댓값 추적)
+        // 같은 필요 개수끼리 효과를 묶고, 가장 큰 필요 개수를 (X / N)의 N으로 사용
+        TMap<int32, TArray<FString>> GroupedBonuses;
         int32 MaxSetPieces = 0;
-        for (const FSetBonusEntry& Entry : InItem->CachedRow.SetBonuses)
+        if (SetRow)
         {
-            if (Entry.PiecesRequired > MaxSetPieces)
+            for (const FItemSetBonus& Bonus : SetRow->Bonuses)
             {
-                MaxSetPieces = Entry.PiecesRequired;
+                MaxSetPieces = FMath::Max(MaxSetPieces, Bonus.PiecesRequired);
+                GroupedBonuses.FindOrAdd(Bonus.PiecesRequired).Add(NonItemSet::FormatBonus(Bonus));
             }
         }
 
         // 세트 전용 식별 명칭 텍스트블록 연동 세팅 (장착중인 카드일 경우에만 분수비 (X / N) 노출!)
         if (TxtSetName)
         {
-            FString SetNameStr = FString::Printf(TEXT("세트: [%s]"), *InItem->CachedRow.SetId.ToString());
+            const FString SetLabel = (SetRow && !SetRow->DisplayName.IsEmpty()) ? SetRow->DisplayName.ToString() : SetId.ToString();
+            FString SetNameStr = FString::Printf(TEXT("세트: [%s]"), *SetLabel);
             if (bIsComparePanel)
             {
                 SetNameStr += FString::Printf(TEXT(" (%d / %d)"), EquippedSetCount, MaxSetPieces);
@@ -216,31 +215,6 @@ void UItemToolTipWidget::SetItemData(UInventoryItem* InItem)
             
             // 세트 이름 글씨는 명품 장비다운 화려하고 영롱한 맑은 황금색 계열로 칠해 감성 극대화!
             TxtSetName->SetColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.85f, 0.35f, 1.0f)));
-        }
-
-        // 영문 태그 한글 번역 사전
-        auto TranslateTagToKorean = [](const FString& TagName) -> FString {
-            if (TagName.Contains(TEXT("AttackPower")) || TagName.Contains(TEXT("Attack"))) return TEXT("공격력 +10");
-            if (TagName.Contains(TEXT("DefensePower")) || TagName.Contains(TEXT("Defense"))) return TEXT("방어력 +10");
-            if (TagName.Contains(TEXT("MagicPower")) || TagName.Contains(TEXT("Magic"))) return TEXT("주문력 +15");
-            if (TagName.Contains(TEXT("MagicResist"))) return TEXT("마법 저항력 +10");
-            if (TagName.Contains(TEXT("CritChance")) || TagName.Contains(TEXT("Crit"))) return TEXT("치명타 확률 +5%");
-            if (TagName.Contains(TEXT("HP"))) return TEXT("최대 체력 +500");
-            if (TagName.Contains(TEXT("Explosion"))) return TEXT("공격 시 5% 확률로 폭발 발생");
-            
-            FString Fallback = TagName;
-            Fallback.RemoveFromStart(TEXT("Data.Item.Set.Bonus."));
-            return Fallback;
-        };
-
-        // 동일 필요 개수별 효과 그룹화
-        TMap<int32, TArray<FString>> GroupedBonuses;
-        for (const FSetBonusEntry& Entry : InItem->CachedRow.SetBonuses)
-        {
-            FString RawTagName = Entry.BonusEffectTag.GetTagName().ToString();
-            FString KoreanEffect = TranslateTagToKorean(RawTagName);
-            
-            GroupedBonuses.FindOrAdd(Entry.PiecesRequired).Add(KoreanEffect);
         }
 
         // 3, 5 세트 위젯에 매칭되는 Pieces를 찾고 텍스트 채우기 및 색상 토글
@@ -348,6 +322,7 @@ void UItemToolTipWidget::SetItemData(UInventoryItem* InItem)
                     case EWeaponType::GreatSword: TypeStr = TEXT("대검"); break;
                     case EWeaponType::Shield:     TypeStr = TEXT("방패"); break;
                     case EWeaponType::Staff:      TypeStr = TEXT("스태프"); break;
+                    case EWeaponType::SwordShield: TypeStr = TEXT("한손검+방패"); break;
                     default:                     TypeStr = TEXT("무기"); break;
                 }
             }

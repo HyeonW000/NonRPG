@@ -31,7 +31,7 @@ protected:
     UPROPERTY(meta = (BindWidgetOptional))
     UButton* QuitButton;
 
-    // [New] 캐릭터 선택 화면으로 이동 버튼
+    // 타이틀로 나가기 버튼 (위젯 이름은 예전 그대로 사용)
     UPROPERTY(meta = (BindWidgetOptional))
     UButton* CharacterSelectButton;
 

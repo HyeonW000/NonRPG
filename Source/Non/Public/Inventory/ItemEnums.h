@@ -36,7 +36,9 @@ enum class EWeaponType : uint8
     Sword       UMETA(DisplayName = "한손검"),
     GreatSword  UMETA(DisplayName = "대검"),
     Shield      UMETA(DisplayName = "방패"),
-    Staff       UMETA(DisplayName = "스태프")
+    Staff       UMETA(DisplayName = "스태프"),
+    /** 한손검 + 방패 세트 (무기 아이템 하나, 2026-11-28). 칼은 주무기 메쉬, 방패는 Offhand 메쉬 */
+    SwordShield UMETA(DisplayName = "한손검+방패")
     // 필요 시 Spear, Bow 등 추가
 };
 

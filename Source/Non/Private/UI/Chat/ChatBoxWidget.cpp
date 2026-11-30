@@ -551,7 +551,7 @@ void UChatBoxWidget::HandleSlashCommand(const FString& InCommandStr)
         if (ANonPlayerController* PC = Cast<ANonPlayerController>(GetOwningPlayer()))
         {
             const TArray<FName> TestItems = {
-                FName("GreatSword_Bronze"), FName("Sword_Iron"), FName("Shield_Wood"),
+                FName("GreatSword_Bronze"), FName("SwordShield_Iron"),
                 FName("Potion_HP_Small"), FName("Potion_HP_Medium"), FName("Head_Iron"), FName("Staff_Wood"),
                 FName("Hands_Leather")
             };

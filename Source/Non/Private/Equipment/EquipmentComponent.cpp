@@ -23,6 +23,7 @@
 #include "GameFramework/Character.h"
 #include "Net/UnrealNetwork.h"                             // [Multiplayer]
 #include "Ability/NonAttributeSet.h"
+#include "Ability/GE_SkillEffects.h"
 #include "Core/NonPlayerController.h"
 #include "Core/NonUIManagerComponent.h"
 
@@ -353,9 +354,7 @@ bool UEquipmentComponent::EquipInternal(UInventoryItem *Item,
   // 클라이언트에서 UnequipToInventory를 호출하면 클라이언트가 ServerAddItem을 또 날려 복제되므로 반드시 서버 권한 체크!
   if (GetOwner() && GetOwner()->HasAuthority()) {
     auto IsTwoHandOrStaff = [](const UInventoryItem *It) -> bool {
-      return It && (It->IsTwoHandedWeapon() ||
-                    It->CachedRow.WeaponType ==
-                        EWeaponType::Staff); // 프로젝트에 맞게 Staff 판정 보강
+      return UEquipmentComponent::OccupiesOffhand(It); // 양손·지팡이·한손검+방패 세트
     };
 
     if (TargetSlot == EEquipmentSlot::WeaponSub) {
@@ -421,10 +420,9 @@ bool UEquipmentComponent::EquipInternal(UInventoryItem *Item,
           }
 
           // 2) [New] 무기 타입별 자동 지정 (WeaponTypeDefaultAbilities)
-          if (const FWeaponDefaultAbilities *FoundSet =
-                  WeaponTypeDefaultAbilities.Find(Item->CachedRow.WeaponType)) {
+          {
             for (const TSubclassOf<UGameplayAbility> &AbilityClass :
-                 FoundSet->Abilities) {
+                 GetDefaultAbilitiesForWeaponType(Item->CachedRow.WeaponType)) {
               if (AbilityClass) {
                 FGrantedAbilityHandles &HandleEntry =
                     GrantedAbilityHandles.FindOrAdd(TargetSlot);
@@ -447,6 +445,7 @@ bool UEquipmentComponent::EquipInternal(UInventoryItem *Item,
         const FName HandSocket = Char->GetHandSocketForItem(Item);
         if (bHadMainBefore && Char->IsArmed() && HandSocket != NAME_None) {
           ReattachSlotToSocket(TargetSlot, HandSocket, FTransform::Identity);
+          ReattachOffhand(true);
         }
 
         // 메인 교체 시: 이미 Armed 상태였다면 스탠스 갱신
@@ -581,9 +580,7 @@ void UEquipmentComponent::ResolveTwoHandedConflicts() {
   // 메인 무기가 2H 또는 Staff면 보조(방패 포함) 사용 불가
   if (UInventoryItem *Main =
           GetEquippedItemBySlot(EEquipmentSlot::WeaponMain)) {
-    const bool bTwoHandOrStaff = Main->IsTwoHandedWeapon() ||
-                                 (Main->CachedRow.WeaponType ==
-                                  EWeaponType::Staff); // 프로젝트에 맞게 조정
+    const bool bTwoHandOrStaff = OccupiesOffhand(Main);
 
     if (bTwoHandOrStaff) {
       if (GetEquippedItemBySlot(EEquipmentSlot::WeaponSub)) {
@@ -607,9 +604,7 @@ void UEquipmentComponent::ResolveWeaponSubConflicts() {
 
     if (UInventoryItem *Main =
             GetEquippedItemBySlot(EEquipmentSlot::WeaponMain)) {
-      const bool bTwoHandOrStaff = Main->IsTwoHandedWeapon() ||
-                                   (Main->CachedRow.WeaponType ==
-                                    EWeaponType::Staff); // 프로젝트에 맞게 조정
+      const bool bTwoHandOrStaff = OccupiesOffhand(Main);
 
       if (bTwoHandOrStaff) {
         int32 Dummy = INDEX_NONE;
@@ -737,6 +732,11 @@ void UEquipmentComponent::ApplyVisual(EEquipmentSlot Slot,
     VisualComponents.Add(Slot, NewVisual);
   }
 
+  // 한손검+방패 세트: 방패 액터를 따로 만들어 납도 위치에 붙임
+  if (Slot == EEquipmentSlot::WeaponMain) {
+    ApplyOffhandVisual(Row);
+  }
+
   if (NewVisual != nullptr || bSpawnedActor) {
     // [New] 머리 장비(투구) 장착 시 기본 머리카락/눈썹 숨기기
     if (Slot == EEquipmentSlot::Head) {
@@ -752,6 +752,10 @@ void UEquipmentComponent::ApplyVisual(EEquipmentSlot Slot,
   }
 }
 void UEquipmentComponent::RemoveVisual(EEquipmentSlot Slot) {
+  if (Slot == EEquipmentSlot::WeaponMain) {
+    RemoveOffhandVisual();
+  }
+
   if (TObjectPtr<UMeshComponent> *Found = VisualComponents.Find(Slot)) {
     if (UMeshComponent *MC = Found->Get()) {
       MC->DestroyComponent();
@@ -866,6 +870,24 @@ void UEquipmentComponent::RemoveEquipmentEffects(const FItemRow & Row) {
   }
 }
 
+const FItemSetRow *UEquipmentComponent::FindItemSetRow(FName SetId) const {
+  const ANonCharacterBase *Char = Cast<ANonCharacterBase>(GetOwner());
+  if (!Char || !Char->DefaultItemSetTable || SetId.IsNone())
+    return nullptr;
+  return Char->DefaultItemSetTable->FindRow<FItemSetRow>(SetId, TEXT("FindItemSetRow"), false);
+}
+
+int32 UEquipmentComponent::CountEquippedSetPieces(FName SetId) const {
+  int32 Count = 0;
+  for (const auto &Pair : Equipped) {
+    const UInventoryItem *Item = Pair.Value;
+    if (Item && Item->CachedRow.bIsSetItem && Item->CachedRow.SetId == SetId) {
+      ++Count;
+    }
+  }
+  return Count;
+}
+
 void UEquipmentComponent::RecomputeSetBonuses() {
   if (!GetOwner() || !GetOwner()->HasAuthority()) return;
 
@@ -875,150 +897,75 @@ void UEquipmentComponent::RecomputeSetBonuses() {
   UAbilitySystemComponent* ASC = Char->GetAbilitySystemComponent();
   if (!ASC) return;
 
-  // ── 1. 기존 세트 효과로 인해 더해졌던 모든 보너스 수치를 안전하게 역차감 (음수 방지) ──
-  if (ActiveSetBonusAttack > 0.f)
-  {
-      const float CurBase = ASC->GetNumericAttributeBase(UNonAttributeSet::GetAttackPowerAttribute());
-      ASC->SetNumericAttributeBase(UNonAttributeSet::GetAttackPowerAttribute(), FMath::Max(0.f, CurBase - ActiveSetBonusAttack));
-  }
-  if (ActiveSetBonusDefense > 0.f)
-  {
-      const float CurBase = ASC->GetNumericAttributeBase(UNonAttributeSet::GetDefenseAttribute());
-      ASC->SetNumericAttributeBase(UNonAttributeSet::GetDefenseAttribute(), FMath::Max(0.f, CurBase - ActiveSetBonusDefense));
-  }
-  if (ActiveSetBonusMagicPower > 0.f)
-  {
-      const float CurBase = ASC->GetNumericAttributeBase(UNonAttributeSet::GetMagicPowerAttribute());
-      ASC->SetNumericAttributeBase(UNonAttributeSet::GetMagicPowerAttribute(), FMath::Max(0.f, CurBase - ActiveSetBonusMagicPower));
-  }
-  if (ActiveSetBonusMagicResist > 0.f)
-  {
-      const float CurBase = ASC->GetNumericAttributeBase(UNonAttributeSet::GetMagicResistAttribute());
-      ASC->SetNumericAttributeBase(UNonAttributeSet::GetMagicResistAttribute(), FMath::Max(0.f, CurBase - ActiveSetBonusMagicResist));
-  }
-  if (ActiveSetBonusCritChance > 0.f)
-  {
-      const float CurBase = ASC->GetNumericAttributeBase(UNonAttributeSet::GetCriticalRateAttribute());
-      ASC->SetNumericAttributeBase(UNonAttributeSet::GetCriticalRateAttribute(), FMath::Max(0.f, CurBase - ActiveSetBonusCritChance));
-  }
-  if (ActiveSetBonusMaxHP > 0.f)
-  {
-      const float CurBase = ASC->GetNumericAttributeBase(UNonAttributeSet::GetMaxHPAttribute());
-      ASC->SetNumericAttributeBase(UNonAttributeSet::GetMaxHPAttribute(), FMath::Max(0.f, CurBase - ActiveSetBonusMaxHP));
-      UNonAttributeSet* AS = const_cast<UNonAttributeSet*>(Char->GetAttributeSet());
-      if (AS)
-      {
-          AS->SetHP(FMath::Max(1.f, AS->GetHP() - ActiveSetBonusMaxHP)); // HP는 최소 1 가드
-      }
-  }
-
-  // 트래킹 임시 누적치 리셋
-  ActiveSetBonusAttack = 0.f;
-  ActiveSetBonusDefense = 0.f;
-  ActiveSetBonusMagicPower = 0.f;
-  ActiveSetBonusMagicResist = 0.f;
-  ActiveSetBonusCritChance = 0.f;
-  ActiveSetBonusMaxHP = 0.f;
-
-  // ── 2. 현재 장착 중인 아이템들 중 세트 아이템의 개수 카운팅 및 로드 ──
-  TMap<FName, int32> SetCounts;
-  TMap<FName, const FItemRow*> SetRowMap;
-
+  // 1. 장착 중인 세트의 효과 합계
+  TSet<FName> SetIds;
   for (const auto& Pair : Equipped)
   {
-      UInventoryItem* Item = Pair.Value;
-      if (Item && Item->CachedRow.bIsSetItem)
+      const UInventoryItem* Item = Pair.Value;
+      if (Item && Item->CachedRow.bIsSetItem && !Item->CachedRow.SetId.IsNone())
       {
-          FName SId = Item->CachedRow.SetId;
-          SetCounts.FindOrAdd(SId)++;
-          if (!SetRowMap.Contains(SId))
+          SetIds.Add(Item->CachedRow.SetId);
+      }
+  }
+
+  TMap<EItemSetStat, float> NewBonuses;
+  for (const FName& SetId : SetIds)
+  {
+      const FItemSetRow* Row = FindItemSetRow(SetId);
+      if (!Row)
+      {
+          UE_LOG(LogTemp, Warning, TEXT("[ItemSet] DT_SetData에 %s 행이 없음 (또는 캐릭터 BP의 DefaultItemSetTable 미지정)"), *SetId.ToString());
+          continue;
+      }
+      const int32 Count = CountEquippedSetPieces(SetId);
+      for (const FItemSetBonus& Bonus : Row->Bonuses)
+      {
+          if (Count >= Bonus.PiecesRequired)
           {
-              SetRowMap.Add(SId, &Item->CachedRow);
+              NewBonuses.FindOrAdd(Bonus.Stat) += Bonus.Value;
           }
       }
   }
 
-  // ── 3. 활성화된 세트 수 조건(Required)을 검사하여 보너스 스탯 누적 ──
-  for (const auto& Pair : SetCounts)
+  // 2. 합계가 바뀌었을 때만 GE를 다시 적용.
+  //    새 효과를 먼저 걸고 옛 효과를 지워서, 교체 중에 최대 체력이 잠깐 줄어 체력이 깎이는 일을 막는다
+  if (!NewBonuses.OrderIndependentCompareEqual(ActiveSetBonuses))
   {
-      FName SId = Pair.Key;
-      int32 Count = Pair.Value;
-      const FItemRow* RowPtr = SetRowMap[SId];
-      if (RowPtr)
+      const FActiveGameplayEffectHandle OldHandle = SetBonusHandle;
+      SetBonusHandle = FActiveGameplayEffectHandle();
+
+      if (NewBonuses.Num() > 0)
       {
-          for (const FSetBonusEntry& Entry : RowPtr->SetBonuses)
+          FGameplayEffectSpecHandle Spec = ASC->MakeOutgoingSpec(UGE_ItemSetBonus::StaticClass(), 1.f, ASC->MakeEffectContext());
+          if (Spec.IsValid())
           {
-              if (Count >= Entry.PiecesRequired)
+              for (const EItemSetStat Stat : NonItemSet::AllStats())
               {
-                  FString TagName = Entry.BonusEffectTag.GetTagName().ToString();
-                  
-                  if (TagName.Contains(TEXT("AttackPower")) || TagName.Contains(TEXT("Attack")))
-                  {
-                      ActiveSetBonusAttack += 10.f;
-                  }
-                  else if (TagName.Contains(TEXT("DefensePower")) || TagName.Contains(TEXT("Defense")))
-                  {
-                      ActiveSetBonusDefense += 10.f;
-                  }
-                  else if (TagName.Contains(TEXT("MagicPower")) || TagName.Contains(TEXT("Magic")))
-                  {
-                      ActiveSetBonusMagicPower += 15.f;
-                  }
-                  else if (TagName.Contains(TEXT("MagicResist")))
-                  {
-                      ActiveSetBonusMagicResist += 10.f;
-                  }
-                  else if (TagName.Contains(TEXT("CritChance")) || TagName.Contains(TEXT("Crit")))
-                  {
-                      ActiveSetBonusCritChance += 5.f;
-                  }
-                  else if (TagName.Contains(TEXT("HP")))
-                  {
-                      ActiveSetBonusMaxHP += 500.f;
-                  }
+                  Spec.Data->SetSetByCallerMagnitude(NonItemSet::GetDataName(Stat), NewBonuses.FindRef(Stat));
               }
+              SetBonusHandle = ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
           }
       }
-  }
-
-  // ── 4. 합산된 누적 세트 보너스를 캐릭터 어트리뷰트 세트에 최종 안전 가산 (BaseValue 기준 가산) ──
-  if (ActiveSetBonusAttack > 0.f)
-  {
-      const float CurBase = ASC->GetNumericAttributeBase(UNonAttributeSet::GetAttackPowerAttribute());
-      ASC->SetNumericAttributeBase(UNonAttributeSet::GetAttackPowerAttribute(), CurBase + ActiveSetBonusAttack);
-  }
-  if (ActiveSetBonusDefense > 0.f)
-  {
-      const float CurBase = ASC->GetNumericAttributeBase(UNonAttributeSet::GetDefenseAttribute());
-      ASC->SetNumericAttributeBase(UNonAttributeSet::GetDefenseAttribute(), CurBase + ActiveSetBonusDefense);
-  }
-  if (ActiveSetBonusMagicPower > 0.f)
-  {
-      const float CurBase = ASC->GetNumericAttributeBase(UNonAttributeSet::GetMagicPowerAttribute());
-      ASC->SetNumericAttributeBase(UNonAttributeSet::GetMagicPowerAttribute(), CurBase + ActiveSetBonusMagicPower);
-  }
-  if (ActiveSetBonusMagicResist > 0.f)
-  {
-      const float CurBase = ASC->GetNumericAttributeBase(UNonAttributeSet::GetMagicResistAttribute());
-      ASC->SetNumericAttributeBase(UNonAttributeSet::GetMagicResistAttribute(), CurBase + ActiveSetBonusMagicResist);
-  }
-  if (ActiveSetBonusCritChance > 0.f)
-  {
-      const float CurBase = ASC->GetNumericAttributeBase(UNonAttributeSet::GetCriticalRateAttribute());
-      ASC->SetNumericAttributeBase(UNonAttributeSet::GetCriticalRateAttribute(), CurBase + ActiveSetBonusCritChance);
-  }
-  if (ActiveSetBonusMaxHP > 0.f)
-  {
-      const float CurBase = ASC->GetNumericAttributeBase(UNonAttributeSet::GetMaxHPAttribute());
-      ASC->SetNumericAttributeBase(UNonAttributeSet::GetMaxHPAttribute(), CurBase + ActiveSetBonusMaxHP);
-      UNonAttributeSet* AS = const_cast<UNonAttributeSet*>(Char->GetAttributeSet());
-      if (AS)
+      if (OldHandle.IsValid())
       {
-          AS->SetHP(AS->GetHP() + ActiveSetBonusMaxHP);
+          ASC->RemoveActiveGameplayEffect(OldHandle);
+      }
+      ActiveSetBonuses = MoveTemp(NewBonuses);
+
+      // 최대치가 줄었으면 현재 HP·MP를 맞춤
+      const float MaxHP = ASC->GetNumericAttribute(UNonAttributeSet::GetMaxHPAttribute());
+      const float MaxMP = ASC->GetNumericAttribute(UNonAttributeSet::GetMaxMPAttribute());
+      if (MaxHP > 0.f && ASC->GetNumericAttribute(UNonAttributeSet::GetHPAttribute()) > MaxHP)
+      {
+          ASC->SetNumericAttributeBase(UNonAttributeSet::GetHPAttribute(), MaxHP);
+      }
+      if (ASC->GetNumericAttribute(UNonAttributeSet::GetMPAttribute()) > MaxMP)
+      {
+          ASC->SetNumericAttributeBase(UNonAttributeSet::GetMPAttribute(), MaxMP);
       }
   }
 
-  // ── 5. 캐릭터 정보창 UI 실시간 동기화 갱신 ──
+  // 3. 캐릭터 정보창 UI 갱신
   if (APlayerController* PC = Cast<APlayerController>(Char->GetController()))
   {
     if (UNonUIManagerComponent* UI = PC->FindComponentByClass<UNonUIManagerComponent>())
@@ -1068,6 +1015,128 @@ void UEquipmentComponent::ReattachSlotToHome(EEquipmentSlot Slot) {
     // Relative 오프셋이 있다면 여기에 적용(현재는 Identity)
     ReattachSlotToSocket(Slot, Home, FTransform::Identity);
   }
+  if (Slot == EEquipmentSlot::WeaponMain) {
+    ReattachOffhand(false);
+  }
+}
+
+// ==================== 왼손 장비 (한손검+방패 세트의 방패) ====================
+
+bool UEquipmentComponent::OccupiesOffhand(const UInventoryItem *Item) {
+  if (!Item)
+    return false;
+  const EWeaponType WT = Item->CachedRow.WeaponType;
+  return Item->IsTwoHandedWeapon() || WT == EWeaponType::Staff || WT == EWeaponType::SwordShield;
+}
+
+bool UEquipmentComponent::HasShield() const {
+  if (const UInventoryItem *Main = GetEquippedItemBySlot(EEquipmentSlot::WeaponMain)) {
+    if (Main->CachedRow.WeaponType == EWeaponType::SwordShield) {
+      return true;
+    }
+  }
+  const UInventoryItem *Sub = GetEquippedItemBySlot(EEquipmentSlot::WeaponSub);
+  return Sub && Sub->CachedRow.WeaponType == EWeaponType::Shield;
+}
+
+void UEquipmentComponent::ApplyOffhandVisual(const FItemRow &Row) {
+  RemoveOffhandVisual();
+  if (!Row.HasOffhand() || !Row.EquipActorClass) {
+    return;
+  }
+  USkeletalMeshComponent *OwnerMesh = GetOwnerMesh();
+  if (!OwnerMesh || !GetWorld()) {
+    return;
+  }
+
+  OffhandHomeSocket = (Row.OffhandAttachSocket != NAME_None) ? Row.OffhandAttachSocket : DefaultOffhandSheathSocket;
+
+  FActorSpawnParameters SpawnParams;
+  SpawnParams.Owner = GetOwner();
+  SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+  AActor *Spawned = GetWorld()->SpawnActor<AActor>(Row.EquipActorClass, SpawnParams);
+  if (!Spawned) {
+    return;
+  }
+
+  if (AWeaponBase *WeaponActor = Cast<AWeaponBase>(Spawned)) {
+    if (!Row.OffhandSkeletalMesh.IsNull() && WeaponActor->WeaponSkeletalMesh) {
+      if (USkeletalMesh *SK = Row.OffhandSkeletalMesh.LoadSynchronous()) {
+        WeaponActor->WeaponSkeletalMesh->SetSkeletalMesh(SK);
+      }
+    } else if (!Row.OffhandStaticMesh.IsNull() && WeaponActor->WeaponStaticMesh) {
+      if (UStaticMesh *SM = Row.OffhandStaticMesh.LoadSynchronous()) {
+        WeaponActor->WeaponStaticMesh->SetStaticMesh(SM);
+      }
+    }
+  }
+
+  OffhandActor = Spawned;
+
+  // 발도 상태면 손, 아니면 납도 위치
+  const ANonCharacterBase *Char = Cast<ANonCharacterBase>(GetOwner());
+  ReattachOffhand(Char && Char->IsArmed());
+}
+
+void UEquipmentComponent::RemoveOffhandVisual() {
+  if (OffhandActor) {
+    OffhandActor->Destroy();
+  }
+  OffhandActor = nullptr;
+  OffhandHomeSocket = NAME_None;
+}
+
+void UEquipmentComponent::ReattachOffhand(bool bToHand) {
+  ReattachOffhandToSocket(bToHand ? OffhandHandSocket
+                                  : (OffhandHomeSocket != NAME_None ? OffhandHomeSocket : DefaultOffhandSheathSocket));
+}
+
+void UEquipmentComponent::ReattachOffhandToSocket(FName Socket) {
+  USkeletalMeshComponent *OwnerMesh = GetOwnerMesh();
+  if (!OffhandActor || !OwnerMesh || Socket == NAME_None) {
+    return;
+  }
+  if (OffhandActor->GetAttachParentSocketName() == Socket && OffhandActor->GetAttachParentActor() == GetOwner()) {
+    return;
+  }
+  OffhandActor->AttachToComponent(OwnerMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, Socket);
+  OffhandActor->SetActorRelativeTransform(FTransform::Identity);
+}
+
+FGameplayTagContainer UEquipmentComponent::GetArmedTagsForWeaponType(EWeaponType Type) const {
+  if (const FGameplayTagContainer *Found = WeaponTypeArmedTags.Find(Type)) {
+    return *Found;
+  }
+  FGameplayTagContainer Out;
+  if (Type == EWeaponType::SwordShield) {
+    // 맵에 따로 안 넣었으면 한손검 + 방패 태그를 합쳐서 사용
+    if (const FGameplayTagContainer *SwordTags = WeaponTypeArmedTags.Find(EWeaponType::Sword)) {
+      Out.AppendTags(*SwordTags);
+    }
+    if (const FGameplayTagContainer *ShieldTags = WeaponTypeArmedTags.Find(EWeaponType::Shield)) {
+      Out.AppendTags(*ShieldTags);
+    }
+    Out.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Weapon.Type.Sword"), false));
+    Out.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Weapon.Type.Shield"), false));
+  }
+  return Out;
+}
+
+TArray<TSubclassOf<UGameplayAbility>> UEquipmentComponent::GetDefaultAbilitiesForWeaponType(EWeaponType Type) const {
+  if (const FWeaponDefaultAbilities *Found = WeaponTypeDefaultAbilities.Find(Type)) {
+    return Found->Abilities;
+  }
+  TArray<TSubclassOf<UGameplayAbility>> Out;
+  if (Type == EWeaponType::SwordShield) {
+    for (EWeaponType Part : {EWeaponType::Sword, EWeaponType::Shield}) {
+      if (const FWeaponDefaultAbilities *PartSet = WeaponTypeDefaultAbilities.Find(Part)) {
+        for (const TSubclassOf<UGameplayAbility> &Ability : PartSet->Abilities) {
+          Out.AddUnique(Ability);
+        }
+      }
+    }
+  }
+  return Out;
 }
 
 USceneComponent *
@@ -1086,6 +1155,7 @@ bool UEquipmentComponent::IsTwoHandedLike(const UInventoryItem *Item) const {
   switch (WT) {
   case EWeaponType::GreatSword:
   case EWeaponType::Staff: //  스태프를 양손처럼 취급
+  case EWeaponType::SwordShield: // 한손검+방패 세트는 왼손도 차지
     return true;
   default:
     return false;
@@ -1165,6 +1235,7 @@ void UEquipmentComponent::UpdateWeaponTags(bool bIsArmed) {
   for (const auto &Pair : WeaponTypeArmedTags) {
     AllWeaponTags.AppendTags(Pair.Value);
   }
+  AllWeaponTags.AppendTags(GetArmedTagsForWeaponType(EWeaponType::SwordShield));
   static const FGameplayTag Tag_WeaponEquipped =
       NonTags::State_Weapon_Equipped.GetTag();
   static const FGameplayTag Tag_WeaponDrawn =
@@ -1192,19 +1263,13 @@ void UEquipmentComponent::UpdateWeaponTags(bool bIsArmed) {
 
   // 2) 서브 무기 (방패 등) - 장착 중이면 항상 태그 부여
   if (Sub) {
-    if (const FGameplayTagContainer *FoundTags =
-            WeaponTypeArmedTags.Find(Sub->CachedRow.WeaponType)) {
-      TagsToAdd.AppendTags(*FoundTags);
-    }
+    TagsToAdd.AppendTags(GetArmedTagsForWeaponType(Sub->CachedRow.WeaponType));
   }
 
   // 3) 현재 장착된 메인 무기 - 무장 상태(bIsArmed == true)일 때만 부여
   if (bIsArmed) {
     if (Main) {
-      if (const FGameplayTagContainer *FoundTags =
-              WeaponTypeArmedTags.Find(Main->CachedRow.WeaponType)) {
-        TagsToAdd.AppendTags(*FoundTags);
-      }
+      TagsToAdd.AppendTags(GetArmedTagsForWeaponType(Main->CachedRow.WeaponType));
     }
   }
 

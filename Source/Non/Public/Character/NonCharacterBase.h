@@ -264,6 +264,10 @@ public:
   UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Inventory")
   TObjectPtr<class UDataTable> DefaultItemDataTable;
 
+  /** [Item System] 아이템 세트 표 (DT_SetData, 행 = FItemSetRow) */
+  UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Inventory")
+  TObjectPtr<class UDataTable> DefaultItemSetTable;
+
   UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Zoom")
   float CameraZoomMin = 200.f;
 
@@ -961,7 +965,7 @@ protected:
   UPROPERTY(EditDefaultsOnly, Category = "Weapon|Sockets")
   FName HandSocket2H = FName("hand_r_socket");
   UPROPERTY(EditDefaultsOnly, Category = "Weapon|Sockets")
-  FName SheathSocket2H = FName("spine_05_socket");
+  FName SheathSocket2H = FName("GreatSword_Socket");
 
   void ApplyHitStopSelf(float Scale, float Duration);
   

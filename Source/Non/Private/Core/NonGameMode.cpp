@@ -54,7 +54,9 @@ void ANonGameMode::PostLogin(APlayerController *NewPlayer) {
 
     // 3. 스폰 실행: 세이브는 각 플레이어 PC에만 있으므로 서버가 대신 읽을 수 있는 건 로컬 플레이어(호스트)뿐.
     //    원격 클라이언트는 접속 후 자기 세이브를 읽어 ServerSpawnCharacter로 직접 요청한다.
-    if (TargetSlotIndex >= 0 && NewPlayer && NewPlayer->IsLocalController()) {
+    //    맵을 여는 중(BeginPlay 전)이면 여기서 스폰하지 않는다. 캐릭터 컴포넌트가 BeginPlay 전이라 인벤토리 칸이 없어서
+    //    세이브의 아이템·장비가 복원되지 않음 → 곧 이어지는 ANonPlayerController::BeginPlay가 스폰을 요청한다.
+    if (TargetSlotIndex >= 0 && NewPlayer && NewPlayer->IsLocalController() && World->HasBegunPlay()) {
       SpawnPlayerFromSave(NewPlayer, TargetSlotIndex);
     }
   }
@@ -120,6 +122,9 @@ void ANonGameMode::SpawnPlayerWithData(APlayerController *PC, const FNonSpawnCha
         }
         const int32 Level = FMath::Max(1, Data.Level);
 
+        if (!Char->HasActorBegunPlay()) {
+          UE_LOG(LogTemp, Error, TEXT("[Spawn] %s BeginPlay 전에 세이브를 적용함 - 아이템이 복원되지 않을 수 있음"), *GetNameSafe(Char));
+        }
         Char->InitCharacterData(Job, Level);
         Char->ApplySpawnSaveData(Data);  // 레벨·스킬·인벤토리·장비·골드·위치 (서버에서 검사 후 적용)
         Char->SetPlayerName(Data.PlayerName);

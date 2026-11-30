@@ -1,5 +1,4 @@
 #include "UI/CharacterCreationWidget.h"
-#include "UI/CharacterSelectWidget.h" // [New] 전방 선언 해결
 #include "Components/EditableTextBox.h"
 #include "Components/Button.h"
 #include "Components/Border.h" // [Fix] Include 추가
@@ -11,6 +10,7 @@
 #include "Core/LobbyPlayerController.h" // [New] for OnCharacterCreationFinished
 #include "Core/NonPlayerController.h" // [New]
 #include "System/NonGameInstance.h" // [New]
+#include "System/SaveGameSubsystem.h"
 
 void UCharacterCreationWidget::NativeConstruct()
 {
@@ -213,6 +213,12 @@ void UCharacterCreationWidget::OnClickCreate()
     if (UNonGameInstance* GI = Cast<UNonGameInstance>(GetGameInstance()))
     {
         SaveSlotName = GI->GetCharacterSaveSlotName();
+
+        // 옛 캐릭터는 백업 파일까지 지움 (남겨 두면 본 파일이 없거나 깨졌을 때 옛 캐릭터가 되살아남)
+        if (USaveGameSubsystem* SaveSys = GI->GetSubsystem<USaveGameSubsystem>())
+        {
+            SaveSys->DeleteSaveGame();
+        }
     }
 
 		UGameplayStatics::SaveGameToSlot(NewData, SaveSlotName, 0);
@@ -229,16 +235,6 @@ void UCharacterCreationWidget::OnClickCreate()
     {
         NonPC->OnCharacterCreationFinished();
     }
-
-	// [Legacy] 수동 복구 로직 제거
-	/*
-	RemoveFromParent();
-	if (ParentSelectWidget)
-	{
-		ParentSelectWidget->SetVisibility(ESlateVisibility::Visible);
-		ParentSelectWidget->UpdateSlotDisplay();
-	}
-	*/
 }
 
 void UCharacterCreationWidget::UpdatePreviewModel(EJobClass Job)
@@ -269,20 +265,4 @@ void UCharacterCreationWidget::OnClickCancel()
     {
         NonPC->OnCharacterCreationFinished();
     }
-	
-	/* [Legacy] 수동 복구 로직 제거
-	if (OriginalViewTarget)
-	{
-		if (APlayerController* PC = GetOwningPlayer())
-		{
-			PC->SetViewTargetWithBlend(OriginalViewTarget, 0.5f);
-		}
-	}
-
-	RemoveFromParent();
-	if (ParentSelectWidget)
-	{
-		ParentSelectWidget->SetVisibility(ESlateVisibility::Visible);
-	}
-	*/
 }

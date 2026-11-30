@@ -38,6 +38,24 @@ void UAnimNotify_SwapWeaponSocket::Notify(USkeletalMeshComponent* MeshComp, UAni
     UInventoryItem* Item = Eq->GetEquippedItemBySlot(Slot);
     if (!Item) return;
 
+    // 방패만 옮기는 노티파이 (무장 상태는 칼 쪽 노티파이가 정함)
+    if (Slot == EEquipmentSlot::WeaponMain && Part == EWeaponAttachPart::OffhandOnly)
+    {
+        if (Mode == EEquipAttachMode::ToNamed)
+        {
+            Eq->ReattachOffhandToSocket(NamedSocket);
+        }
+        else
+        {
+            Eq->ReattachOffhand(Mode == EEquipAttachMode::ToHand);
+        }
+        return;
+    }
+    if (Slot == EEquipmentSlot::WeaponMain && Part == EWeaponAttachPart::MainAndOffhand && Mode != EEquipAttachMode::ToNamed)
+    {
+        Eq->ReattachOffhand(Mode == EEquipAttachMode::ToHand);
+    }
+
     FName TargetSocket = NAME_None;
 
     switch (Mode)

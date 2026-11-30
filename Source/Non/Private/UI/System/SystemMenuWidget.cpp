@@ -82,7 +82,7 @@ void USystemMenuWidget::OnCharacterSelectClicked()
     // 2. 로비 레벨로 이동 (OpenLevel)
     if (UWorld* World = GetWorld())
     {
-        // [New] 타이틀 스킵 설정
+        // 타이틀에서 "아무 키"를 건너뛰고 메뉴부터 열기
         if (UNonGameInstance* GI = Cast<UNonGameInstance>(GetGameInstance()))
         {
             GI->bSkipTitle = true;

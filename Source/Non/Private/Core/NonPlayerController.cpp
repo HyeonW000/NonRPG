@@ -23,7 +23,6 @@
 #include "Inventory/InventoryComponent.h"
 #include "Interaction/NonInteractableInterface.h"
 #include "UI/CharacterCreationWidget.h" // [New]
-#include "UI/CharacterSelectWidget.h"
 #include "UI/QuickSlot/QuickSlotManager.h"
 #include "UI/InGameHUD.h"
 #include "UI/Chat/ChatBoxWidget.h"
@@ -155,6 +154,7 @@ void ANonPlayerController::BeginPlay() {
     if (UWorld *W = GetWorld()) {
       if (!W->URL.Host.IsEmpty()) {
         if (UNonGameInstance *GI = Cast<UNonGameInstance>(GetGameInstance())) {
+          GI->NotifyEnteredGame();
           GI->HubServerAddress = FString::Printf(TEXT("%s:%d"), *W->URL.Host, W->URL.Port);
           UE_LOG(LogTemp, Log, TEXT("[Hub] remembered hub server %s"), *GI->HubServerAddress);
         }
@@ -201,8 +201,6 @@ void ANonPlayerController::BeginPlay() {
           ShowTitleUI();
         } else {
           // 이미 게임 맵에 들어와 있다면 -> 바로 임시 캐릭터 스폰 (테스트용)
-          // GoToCharacterSelect(); // 원래 로직: 타이틀 스킵 후 선택창
-
           if (UNonGameInstance *GI =
                   Cast<UNonGameInstance>(GetGameInstance())) {
             GI->CurrentSlotIndex =
@@ -1364,9 +1362,7 @@ void ANonPlayerController::ShowTitleUI() {
   if (!IsLocalController())
     return;
 
-  // 만약 타이틀 위젯이 지정되지 않았다면 바로 캐릭터 선택으로 이동 (Fallback)
   if (!TitleWidgetClass) {
-    GoToCharacterSelect();
     return;
   }
 
@@ -1376,36 +1372,6 @@ void ANonPlayerController::ShowTitleUI() {
   }
 
   if (UUserWidget *Widget = CreateWidget<UUserWidget>(this, TitleWidgetClass))
-  {
-    Widget->AddToViewport();
-    CurrentWidget = Widget;
-
-    // 입력 모드 UI Only
-    FInputModeUIOnly InputMode;
-    InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-    SetInputMode(InputMode);
-    bShowMouseCursor = true;
-  }
-}
-
-void ANonPlayerController::GoToCharacterSelect() { ShowCharacterSelectUI(); }
-
-void ANonPlayerController::ShowCharacterSelectUI() {
-  if (!IsLocalController())
-    return;
-
-  if (!CharacterSelectWidgetClass)
-  {
-    return;
-  }
-
-  if (CurrentWidget) {
-    CurrentWidget->RemoveFromParent();
-    CurrentWidget = nullptr;
-  }
-
-  if (UUserWidget *Widget =
-          CreateWidget<UUserWidget>(this, CharacterSelectWidgetClass))
   {
     Widget->AddToViewport();
     CurrentWidget = Widget;
@@ -1449,7 +1415,7 @@ void ANonPlayerController::StartCharacterCreation(int32 SlotIndex) {
 }
 
 void ANonPlayerController::OnCharacterCreationFinished() {
-  ShowCharacterSelectUI();
+  ShowTitleUI();
 }
 
 bool ANonPlayerController::LoadLocalSpawnData(int32 SlotIndex, FNonSpawnCharacterData &OutData) const {
@@ -1580,7 +1546,17 @@ void ANonPlayerController::CheckSaveApplied() {
 
   GetWorld()->GetTimerManager().ClearTimer(SaveAppliedTimer);
   if (!bApplied) {
-    UE_LOG(LogTemp, Warning, TEXT("[Save] 세이브 적용 확인 시간 초과 - 지금 상태로 저장 시작"));
+    // 무엇이 다른지 남기고, 다음 저장이 덮어쓰기 전에 원본을 따로 보관
+    const UNonSaveGame *Save = SaveSys->LoadCharacterSave();
+    const UNonAttributeSet *AS = Cast<UNonAttributeSet>(Char->GetAttributeSet());
+    const UInventoryComponent *Inv = Char->FindComponentByClass<UInventoryComponent>();
+    const UEquipmentComponent *Eq = Char->FindComponentByClass<UEquipmentComponent>();
+    UE_LOG(LogTemp, Warning,
+           TEXT("[Save] 세이브 적용 확인 시간 초과 - 지금 상태로 저장 시작 (레벨 %d/%d, 인벤토리 %d/%d, 장비 %d/%d). 원본은 _Recovery로 보관"),
+           AS ? static_cast<int32>(AS->GetLevel()) : -1, Save ? Save->Level : -1,
+           Inv ? Inv->GetItemsForSave().Num() : -1, Save ? Save->InventoryItems.Num() : -1,
+           Eq ? Eq->GetEquippedItemsForSave().Num() : -1, Save ? Save->EquippedItems.Num() : -1);
+    SaveSys->KeepRecoveryCopy();
   }
   RestoreLocalQuickSlots();
   SaveSys->SetSaveReady(true);

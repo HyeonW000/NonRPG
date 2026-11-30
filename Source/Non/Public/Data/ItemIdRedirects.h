@@ -21,6 +21,8 @@ namespace NonItemIds
             { FName(TEXT("Potion")),            FName(TEXT("Potion_HP_Small")) },
             { FName(TEXT("Potion1")),           FName(TEXT("Potion_HP_Medium")) },
             { FName(TEXT("Helm")),              FName(TEXT("Head_Iron")) },
+            // 2026-11-28 한손검 + 방패를 세트 무기 하나로 (방패 Shield_Wood는 세이브 변환 2단계에서 제거)
+            { FName(TEXT("Sword_Iron")),        FName(TEXT("SwordShield_Iron")) },
         };
 
         // FName 비교는 대소문자를 구분하지 않으므로 Greatsword_Bronze == GreatSword_Bronze.

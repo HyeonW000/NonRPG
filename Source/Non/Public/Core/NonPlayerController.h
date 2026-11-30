@@ -283,10 +283,6 @@ public:
   UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
   TSubclassOf<class UUserWidget> TitleWidgetClass;
 
-  // [New] MMO 스타일 접속 UI (캐릭터 선택)
-  UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
-  TSubclassOf<class UUserWidget> CharacterSelectWidgetClass;
-
   // [New] 캐릭터 생성 UI 클래스
   UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
   TSubclassOf<class UUserWidget> CharacterCreationWidgetClass;
@@ -298,10 +294,6 @@ public:
   UFUNCTION(BlueprintCallable, Category = "UI")
   void ShowTitleUI();
 
-  // [New] 타이틀 -> 캐릭터 선택 화면으로 전환
-  UFUNCTION(BlueprintCallable, Category = "UI")
-  void GoToCharacterSelect();
-
   // [New] 캐릭터 생성 화면으로 전환
   UFUNCTION(BlueprintCallable, Category = "UI")
   void StartCharacterCreation(int32 SlotIndex);
@@ -309,9 +301,6 @@ public:
   // [New] 캐릭터 생성 완료/취소 시 복귀
   UFUNCTION(BlueprintCallable, Category = "UI")
   void OnCharacterCreationFinished();
-
-  // [New] 캐릭터 선택 UI 표시 (내부용)
-  void ShowCharacterSelectUI();
 
   // 캐릭터 스폰 요청 (로컬 플레이어에서 호출): 내 PC의 세이브를 읽어 서버로 전달.
   // 예전 이름을 유지하지만 RPC가 아니라 로컬 함수이며, 실제 RPC는 Server_SpawnCharacterWithData.

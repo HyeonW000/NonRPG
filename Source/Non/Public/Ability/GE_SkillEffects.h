@@ -56,6 +56,17 @@ public:
     UGE_SkillCost_MP();
 };
 
+/** 아이템 세트 효과 (Infinite, 능력치마다 SetByCaller NonItemSet::GetDataName).
+ *  기본 능력치를 직접 고치지 않으므로 레벨업이 Max 수치를 다시 정해도 보너스가 유지된다 */
+UCLASS()
+class NON_API UGE_ItemSetBonus : public UGameplayEffect
+{
+    GENERATED_BODY()
+
+public:
+    UGE_ItemSetBonus();
+};
+
 /** HP 소모 (HP 1 미만으로 내리지 않는 처리는 적용하는 쪽에서 차감량을 조절) */
 UCLASS()
 class NON_API UGE_SkillCost_HP : public UGE_SkillCostBase

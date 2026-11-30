@@ -2,6 +2,8 @@
 
 #include "Components/ActorComponent.h"
 #include "CoreMinimal.h"
+#include "ActiveGameplayEffectHandle.h"
+#include "Data/ItemSetData.h"
 #include "Data/ItemTypes.h" // FItemData (Row) 구조
 #include "GameFramework/Actor.h"
 #include "GameplayAbilitySpec.h"
@@ -149,6 +151,38 @@ public:
   UPROPERTY(EditDefaultsOnly, Category = "Equipment|Defaults")
   FName DefaultSheathSocket2H = TEXT("sheath_back");
 
+  // 왼손 장비(세트 무기의 방패) 납도 위치 기본값. 전용 소켓을 만들면 아이템 OffhandAttachSocket이나 여기에 지정
+  UPROPERTY(EditDefaultsOnly, Category = "Equipment|Defaults")
+  FName DefaultOffhandSheathSocket = TEXT("ShieldOff_Socket");
+
+  // 왼손 장비 발도 위치
+  UPROPERTY(EditDefaultsOnly, Category = "Equipment|Defaults")
+  FName OffhandHandSocket = TEXT("lowerarm_l_Socket");
+
+  /** 주무기의 왼손 장비 액터 (세트 무기의 방패). 없으면 nullptr */
+  UFUNCTION(BlueprintPure, Category = "Equipment|Visual")
+  AActor *GetOffhandActor() const { return OffhandActor; }
+
+  /** 왼손 장비를 손(발도) 또는 납도 위치로 옮긴다 */
+  UFUNCTION(BlueprintCallable, Category = "Equipment|Visual")
+  void ReattachOffhand(bool bToHand);
+
+  /** 왼손 장비를 지정 소켓으로 옮긴다 */
+  void ReattachOffhandToSocket(FName Socket);
+
+  /** 방패를 들고 있는지 (세트 무기 또는 옛 보조 슬롯 방패). 패링 조건 */
+  UFUNCTION(BlueprintPure, Category = "Equipment")
+  bool HasShield() const;
+
+  /** 세트 표(DT_SetData)의 행. 없으면 nullptr */
+  const FItemSetRow *FindItemSetRow(FName SetId) const;
+
+  /** 장착 중인 같은 세트 아이템 수 */
+  int32 CountEquippedSetPieces(FName SetId) const;
+
+  /** 이 무기가 왼손까지 쓰는지 (양손 무기, 지팡이, 한손검+방패 세트) → 보조 슬롯 장착 불가 */
+  static bool OccupiesOffhand(const UInventoryItem *Item);
+
   // (2) 슬롯별 홈소켓(=Unarmed 복귀 목적지) 캐시
   UPROPERTY(Transient)
   TMap<EEquipmentSlot, FName> SlotHomeSocketMap;
@@ -236,28 +270,27 @@ private:
   UPROPERTY(Transient)
   TMap<EEquipmentSlot, TObjectPtr<AActor>> SpawnedEquipActors;
 
+  // 주무기의 왼손 장비 액터 (세트 무기의 방패)
+  UPROPERTY(Transient)
+  TObjectPtr<AActor> OffhandActor;
+
+  // 왼손 장비 납도 위치 (장착한 아이템 기준)
+  FName OffhandHomeSocket = NAME_None;
+
+  void ApplyOffhandVisual(const FItemRow &Row);
+  void RemoveOffhandVisual();
+
+  /** 무기 타입의 태그·기본 어빌리티 (세트 무기는 맵에 없으면 한손검 + 방패 것을 합침) */
+  FGameplayTagContainer GetArmedTagsForWeaponType(EWeaponType Type) const;
+  TArray<TSubclassOf<class UGameplayAbility>> GetDefaultAbilitiesForWeaponType(EWeaponType Type) const;
+
   // 슬롯별로 부여된 어빌리티 핸들 추적
   UPROPERTY(Transient)
   TMap<EEquipmentSlot, FGrantedAbilityHandles> GrantedAbilityHandles;
 
-  // ── [New] 실시간 세트 보너스로 가산되었던 누적 수치 기억용 변수들 (꼬임/중복 방지) ──
-  UPROPERTY(Transient)
-  float ActiveSetBonusAttack = 0.f;
-
-  UPROPERTY(Transient)
-  float ActiveSetBonusDefense = 0.f;
-
-  UPROPERTY(Transient)
-  float ActiveSetBonusMagicPower = 0.f;
-
-  UPROPERTY(Transient)
-  float ActiveSetBonusMagicResist = 0.f;
-
-  UPROPERTY(Transient)
-  float ActiveSetBonusCritChance = 0.f;
-
-  UPROPERTY(Transient)
-  float ActiveSetBonusMaxHP = 0.f;
+  // 지금 적용 중인 세트 효과 (서버). 합계가 바뀔 때만 GE를 다시 적용
+  FActiveGameplayEffectHandle SetBonusHandle;
+  TMap<EItemSetStat, float> ActiveSetBonuses;
 
 public:
   // [SaveSystem]

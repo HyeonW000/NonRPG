@@ -3,6 +3,10 @@
 #include "Kismet/GameplayStatics.h" // [New] for GetAllActorsWithTag
 #include "TimerManager.h" // [New] for Timer
 #include "System/NonGameInstance.h" // [New]
+#include "System/NonSaveGame.h"
+#include "System/SaveGameSubsystem.h"
+#include "Equipment/EquipmentComponent.h"
+#include "UI/NonTitleWidget.h"
 
 ALobbyPlayerController::ALobbyPlayerController()
 {
@@ -27,67 +31,88 @@ void ALobbyPlayerController::BeginPlay()
 		UGameplayStatics::GetAllActorsWithTag(GetWorld(), CreationCameraTag, FoundActors);
 		if (FoundActors.Num() > 0) CachedCreationCameraActor = FoundActors[0];
 
-		// 초기 화면: Title Widget
-		bool bShouldShowTitle = true;
+		// 처음 켰을 때는 "아무 키", 게임에서 돌아왔으면 메뉴부터
+		bool bOpenMenu = false;
 		if (UNonGameInstance* GI = Cast<UNonGameInstance>(GetGameInstance()))
 		{
-			if (GI->bSkipTitle)
-			{
-				bShouldShowTitle = false;
-				GI->bSkipTitle = false; // 일회성이므로 리셋
-			}
+			bOpenMenu = GI->bSkipTitle;
+			GI->bSkipTitle = false; // 일회성이므로 리셋
 		}
-
-		// 1. 타이틀 화면이 있으면 먼저 띄움 (스킵 아닐 때만)
-		if (bShouldShowTitle && TitleWidgetClass)
-		{
-			if (UUserWidget* TitleWidget = CreateWidget<UUserWidget>(this, TitleWidgetClass))
-			{
-				TitleWidget->AddToViewport();
-				CurrentWidget = TitleWidget;
-
-				// 입력 모드: UI Only
-				FInputModeUIOnly InputMode;
-				InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-				SetInputMode(InputMode);
-				bShowMouseCursor = true;
-			}
-		}
-		// 2. 타이틀이 없거나 스킵이면 캐릭터 선택창 바로 띄움
-		else if (CharacterSelectWidgetClass)
-		{
-			StartCharacterSelect();
-		}
+		ShowTitle(bOpenMenu);
 
 		// 초기 카메라 설정
 		SetViewToCameraWithTag(LobbyCameraTag);
 	}
 }
 
-void ALobbyPlayerController::StartCharacterSelect()
+void ALobbyPlayerController::ShowTitle(bool bOpenMenu)
 {
 	if (!IsLocalController()) return;
 
-	// 기존 위젯(타이틀) 제거
 	if (CurrentWidget)
 	{
 		CurrentWidget->RemoveFromParent();
 		CurrentWidget = nullptr;
 	}
 
-	// 캐릭터 선택창 생성
-	if (CharacterSelectWidgetClass)
+	if (TitleWidgetClass)
 	{
-		if (UUserWidget* Widget = CreateWidget<UUserWidget>(this, CharacterSelectWidgetClass))
+		if (UUserWidget* Widget = CreateWidget<UUserWidget>(this, TitleWidgetClass))
 		{
 			Widget->AddToViewport();
 			CurrentWidget = Widget;
+
+			if (UNonTitleWidget* Title = Cast<UNonTitleWidget>(Widget))
+			{
+				if (bOpenMenu)
+				{
+					Title->OpenMenu();
+				}
+			}
+
+			FInputModeUIOnly InputMode;
+			InputMode.SetWidgetToFocus(Widget->TakeWidget());
+			InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+			SetInputMode(InputMode);
+			bShowMouseCursor = true;
 		}
 	}
-    
-	// [New] 카메라 재확인 (혹시 풀렸을 경우 대비, 혹은 다른 카메라로 전환 가능)
-	// 로비 카메라로 즉시 복귀
+
+	RefreshLobbyCharacter();
 	SetViewToCameraWithTag(LobbyCameraTag, 0.0f);
+}
+
+void ALobbyPlayerController::RefreshLobbyCharacter()
+{
+	UWorld* World = GetWorld();
+	if (!World || !IsLocalController()) return;
+
+	const UNonSaveGame* Save = nullptr;
+	if (const UGameInstance* GI = GetGameInstance())
+	{
+		if (const USaveGameSubsystem* SaveSys = GI->GetSubsystem<USaveGameSubsystem>())
+		{
+			Save = SaveSys->LoadCharacterSave();
+		}
+	}
+
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		TArray<AActor*> Actors;
+		UGameplayStatics::GetAllActorsWithTag(World, *FString::Printf(TEXT("LobbyChar%d"), Index), Actors);
+		const bool bShow = Index == 0 && Save != nullptr;
+		for (AActor* Actor : Actors)
+		{
+			Actor->SetActorHiddenInGame(!bShow);
+			if (bShow)
+			{
+				if (UEquipmentComponent* Equip = Actor->FindComponentByClass<UEquipmentComponent>())
+				{
+					Equip->RestoreEquippedItemsFromSave(Save->EquippedItems);
+				}
+			}
+		}
+	}
 }
 
 #include "UI/CharacterCreationWidget.h" // [New] 헤더 필요 (Cast 등 위해)
@@ -129,20 +154,8 @@ void ALobbyPlayerController::OnCharacterCreationFinished()
 	FTimerHandle Handle;
 	GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
-		SetViewToCameraWithTag(LobbyCameraTag);
-		
-		// [New] UI도 캐릭터 선택창으로 복귀
-		StartCharacterSelect();
-
-		// 혹시 모르니 UI 입력 모드도 재확인
-		if (IsLocalController())
-		{
-			FInputModeUIOnly InputMode;
-			InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-			SetInputMode(InputMode);
-			bShowMouseCursor = true;
-		}
-
+		// 타이틀 메뉴로 복귀 (카메라·입력 모드·로비 캐릭터도 함께 맞춤)
+		ShowTitle(true);
 	}), 0.1f, false);
 }
 

@@ -68,9 +68,9 @@ bool UNonGuardComponent::HasShieldEquipped() const {
   const ANonCharacterBase *Owner = GetOwnerCharacter();
   if (!Owner)
     return false;
-  // 현재 보조 무기 슬롯(WeaponSub)은 방패 전용. 양손 무기/지팡이를 들면 이 슬롯은 자동 해제됨.
+  // 한손검+방패 세트 무기 (또는 옛 보조 슬롯 방패)
   const UEquipmentComponent *Eq = Owner->FindComponentByClass<UEquipmentComponent>();
-  return Eq && Eq->GetEquippedItemBySlot(EEquipmentSlot::WeaponSub) != nullptr;
+  return Eq && Eq->HasShield();
 }
 
 void UNonGuardComponent::TryOpenParryWindow() {

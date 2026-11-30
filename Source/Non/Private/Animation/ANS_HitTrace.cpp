@@ -50,9 +50,10 @@ UANS_HitTrace::ResolveSocketOwner(USkeletalMeshComponent *MeshComp) const {
           }
         }
       }
-      // 서브 무기도 체크
-      if (AActor *SubWeapon =
-              EqComp->GetEquippedActor(EEquipmentSlot::WeaponSub)) {
+      // 서브 무기도 체크 (한손검+방패 세트면 방패 액터)
+      if (AActor *SubWeapon = EqComp->GetOffhandActor()
+                                  ? EqComp->GetOffhandActor()
+                                  : EqComp->GetEquippedActor(EEquipmentSlot::WeaponSub)) {
         TArray<USceneComponent *> WeaponComps;
         SubWeapon->GetComponents<USceneComponent>(WeaponComps);
         for (USceneComponent *C : WeaponComps) {

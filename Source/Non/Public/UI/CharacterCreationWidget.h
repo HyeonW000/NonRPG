@@ -97,9 +97,6 @@ public:
 	// 외부 설정용
 	int32 TargetSlotIndex = 0;
 
-	UPROPERTY()
-	TObjectPtr<class UCharacterSelectWidget> ParentSelectWidget; // 취소/완료 시 되돌아갈 곳
-
 	// [New] 3D 미리보기용 캐릭터 포인터
 	UPROPERTY()
 	TObjectPtr<class ANonCharacterBase> PreviewCharacter;

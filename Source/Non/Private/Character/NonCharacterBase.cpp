@@ -450,8 +450,10 @@ void ANonCharacterBase::BeginPlay() {
 }
 
 void ANonCharacterBase::EndPlay(const EEndPlayReason::Type EndPlayReason) {
-  // 내 캐릭터가 사라질 때 저장 (게임·PIE 종료, 맵 이동, 연결 끊김). 세이브 적용 전이면 서브시스템이 건너뜀
-  if (IsLocallyControlled()) {
+  // 플레이 중에 내 캐릭터만 사라질 때 저장. 맵이 내려가는 중(PIE·게임 종료, 맵 이동)이면
+  // USaveGameSubsystem::OnWorldBeginTearDown에서 이미 저장했으므로 건너뜀
+  const UWorld *World = GetWorld();
+  if (World && !World->bIsTearingDown && IsLocallyControlled()) {
     if (UGameInstance *GI = GetGameInstance()) {
       if (USaveGameSubsystem *SaveSys = GI->GetSubsystem<USaveGameSubsystem>()) {
         SaveSys->SaveCharacter(this);
@@ -615,6 +617,9 @@ void ANonCharacterBase::ReattachMainWeaponForArmedState(bool bWantArmed) {
   if (!MainItem) {
     return;
   }
+
+  // 세트 무기의 방패도 무장 상태에 맞춤 (몽타주 노티파이가 빠졌을 때의 보정)
+  Eq->ReattachOffhand(bWantArmed);
 
   FName DesiredSocket = NAME_None;
   if (bWantArmed) {
@@ -1660,11 +1665,11 @@ void ANonCharacterBase::LevelUp() {
     AbilitySystemComponent->SetNumericAttributeBase(
         AttributeSet->GetMaxMPAttribute(), NewData->MaxMP);
 
-    // 2. 현재 수치 갱신 (Full 회복)
+    // 2. 현재 수치 갱신 (Full 회복, 세트 효과 등이 더해진 실제 최대치까지)
     AbilitySystemComponent->SetNumericAttributeBase(
-        AttributeSet->GetHPAttribute(), NewData->MaxHP);
+        AttributeSet->GetHPAttribute(), AttributeSet->GetMaxHP());
     AbilitySystemComponent->SetNumericAttributeBase(
-        AttributeSet->GetMPAttribute(), NewData->MaxMP);
+        AttributeSet->GetMPAttribute(), AttributeSet->GetMaxMP());
 
     // ── 스탯/스킬 포인트(어트리뷰트 기반) ──
     // (생략: DataAccess를 통해 포인트 지급 로직 추가 가능)
@@ -1690,8 +1695,8 @@ void ANonCharacterBase::LevelUp() {
    
     if (UIManagerComponent && IsLocallyControlled())
     {
-      UIManagerComponent->UpdateHP(NewData->MaxHP, NewData->MaxHP);
-      UIManagerComponent->UpdateMP(NewData->MaxMP, NewData->MaxMP);
+      UIManagerComponent->UpdateHP(AttributeSet->GetMaxHP(), AttributeSet->GetMaxHP());
+      UIManagerComponent->UpdateMP(AttributeSet->GetMaxMP(), AttributeSet->GetMaxMP());
       UIManagerComponent->UpdateEXP(AttributeSet->GetExp(), NewData->ExpToNextLevel);
       UIManagerComponent->UpdateLevel(NewLevel);
     }
@@ -2133,19 +2138,11 @@ void ANonCharacterBase::ApplySpawnSaveData(const FNonSpawnCharacterData &Data) {
   }
   SetLevelAndRefreshStats(Level);
 
-  // 2. 경험치·HP·MP (Max를 넘지 않게)
+  // 2. 경험치 (Max를 넘지 않게)
   if (AbilitySystemComponent && AttributeSet) {
     const float ExpCap = FMath::Max(0.f, AttributeSet->GetExpToNextLevel() - 1.f);
     AbilitySystemComponent->SetNumericAttributeBase(AttributeSet->GetExpAttribute(),
                                                     FMath::Clamp(static_cast<float>(Data.EXP), 0.f, ExpCap));
-    if (Data.CurrentHP > 0.f) {
-      AbilitySystemComponent->SetNumericAttributeBase(AttributeSet->GetHPAttribute(),
-                                                      FMath::Min(Data.CurrentHP, AttributeSet->GetMaxHP()));
-    }
-    if (Data.CurrentMP > 0.f) {
-      AbilitySystemComponent->SetNumericAttributeBase(AttributeSet->GetMPAttribute(),
-                                                      FMath::Min(Data.CurrentMP, AttributeSet->GetMaxMP()));
-    }
   }
 
   // 3. 스킬 (최대 레벨·받을 수 있는 포인트 검사)
@@ -2190,7 +2187,19 @@ void ANonCharacterBase::ApplySpawnSaveData(const FNonSpawnCharacterData &Data) {
     Inv->SetGoldFromSave(Data.Gold);
   }
 
-  // 5. 위치: 저장한 맵과 지금 맵이 같을 때만
+  // 5. HP·MP (Max를 넘지 않게). 세트 효과가 최대치를 올리므로 장비 다음에 적용
+  if (AbilitySystemComponent && AttributeSet) {
+    if (Data.CurrentHP > 0.f) {
+      AbilitySystemComponent->SetNumericAttributeBase(AttributeSet->GetHPAttribute(),
+                                                      FMath::Min(Data.CurrentHP, AttributeSet->GetMaxHP()));
+    }
+    if (Data.CurrentMP > 0.f) {
+      AbilitySystemComponent->SetNumericAttributeBase(AttributeSet->GetMPAttribute(),
+                                                      FMath::Min(Data.CurrentMP, AttributeSet->GetMaxMP()));
+    }
+  }
+
+  // 6. 위치: 저장한 맵과 지금 맵이 같을 때만
   const FName CurrentMap(*UGameplayStatics::GetCurrentLevelName(GetWorld(), true));
   if (!Data.SavedMapName.IsNone() && Data.SavedMapName == CurrentMap) {
     FTransform T = Data.PlayerTransform;
