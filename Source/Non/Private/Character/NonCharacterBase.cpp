@@ -426,9 +426,9 @@ void ANonCharacterBase::BeginPlay() {
   }
 
   // 나중에 접속하는 플레이어와의 무시 등록을 위해 1초 뒤 한 번 더 스캔 보장
+  // (타이머는 맵이 바뀌어도 남으므로 캐릭터가 사라지면 실행되지 않게 WeakLambda로)
   FTimerHandle IgnoreTimerHandle;
-  GetWorldTimerManager().SetTimer(IgnoreTimerHandle, [this]() {
-    if (!IsValid(this)) return;
+  GetWorldTimerManager().SetTimer(IgnoreTimerHandle, FTimerDelegate::CreateWeakLambda(this, [this]() {
     TArray<AActor*> Players;
     UGameplayStatics::GetAllActorsOfClass(GetWorld(), ANonCharacterBase::StaticClass(), Players);
     for (AActor* OtherActor : Players) {
@@ -443,7 +443,7 @@ void ANonCharacterBase::BeginPlay() {
         }
       }
     }
-  }, 1.0f, false);
+  }), 1.0f, false);
 
   // 머리 위 이름표 갱신
   UpdateOverheadName(PlayerName);

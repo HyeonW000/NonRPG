@@ -79,10 +79,10 @@ void UGA_ConsumePotion::ActivateAbility(const FGameplayAbilitySpecHandle Handle,
         GetWorld()->GetTimerManager().SetTimer(HealTimerHandle, this, &UGA_ConsumePotion::ApplyHealTick, PotionTickInterval, true);
     }
 
-    // 5. 복용 완료 타이머
-    GetWorld()->GetTimerManager().SetTimer(EndTimerHandle, [this, Handle, ActorInfo, ActivationInfo]() {
+    // 5. 복용 완료 타이머 (맵이 바뀌어도 남으므로 어빌리티가 사라지면 실행되지 않게 WeakLambda로)
+    GetWorld()->GetTimerManager().SetTimer(EndTimerHandle, FTimerDelegate::CreateWeakLambda(this, [this, Handle, ActorInfo, ActivationInfo]() {
         EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
-    }, PotionDuration, false);
+    }), PotionDuration, false);
 }
 
 void UGA_ConsumePotion::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)

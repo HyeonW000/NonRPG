@@ -82,13 +82,11 @@ void UGA_Revive::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGame
             FTimerHandle TimerHandle;
             if (UWorld* World = GetWorld())
             {
-                World->GetTimerManager().SetTimer(TimerHandle, [ASC]()
+                // 타이머는 맵이 바뀌어도 남으므로 ASC가 사라지면 실행되지 않게 WeakLambda로
+                World->GetTimerManager().SetTimer(TimerHandle, FTimerDelegate::CreateWeakLambda(ASC, [ASC]()
                 {
-                    if (ASC)
-                    {
-                        ASC->RemoveLooseGameplayTag(NonTags::State_Invincible.GetTag());
-                    }
-                }, 3.0f, false);
+                    ASC->RemoveLooseGameplayTag(NonTags::State_Invincible.GetTag());
+                }), 3.0f, false);
             }
         }
     }

@@ -20,6 +20,7 @@ class NON_API UNonGameInstance : public UGameInstance
 public:
     virtual void Init() override;
     virtual void Shutdown() override;
+    virtual TSubclassOf<UOnlineSession> GetOnlineSessionClass() override;
 
     /** 로컬 플레이어가 빠지기 직전에 저장. 창을 닫으면(PIE 정지 포함) 엔진이 맵을 내리기 전에
      *  방장·혼자 플레이의 컨트롤러와 캐릭터부터 파괴하므로, 이때가 저장할 수 있는 마지막 시점이다 */
@@ -60,7 +61,17 @@ public:
     FText ConsumeTitleMessage();
 
     /** 게임 맵에 들어왔음 (접속 성공) */
-    void NotifyEnteredGame() { bJoining = false; }
+    void NotifyEnteredGame() { bJoining = false; bHubClosed = false; }
+
+    /** 게임 중인 방과 연결이 끊겼을 때 (방장이 나감): 혼자 하는 마을을 연다.
+     *  접속하는 중이거나 로비였으면 false (엔진 기본 처리 = 타이틀) */
+    bool TryReturnToTown(UWorld* World, UNetDriver* NetDriver);
+
+    /** 연결이 끊겨 마을로 돌아가는 중 (저장된 위치 대신 시작 지점에서 시작) */
+    bool IsReturningToTown() const { return bReturningToTown; }
+
+    /** 마을에 도착했으면 true를 한 번만 준다. 타이틀에 보여 줄 안내는 지운다 */
+    bool ConsumeReturnedToTown();
 
     // 마지막으로 접속했던 방 주소 "host:port". 참가하기 창에 미리 채운다. 나중에 스팀 세션으로 교체
     UPROPERTY(BlueprintReadWrite, Category = "GameData")
@@ -78,5 +89,8 @@ private:
 
     /** 참가하기로 접속하는 중 */
     bool bJoining = false;
+    bool bReturningToTown = false;
+    /** 마지막으로 접속했던 방이 닫힘 (PIE의 StartSolo가 닫힌 방으로 다시 접속하지 않게) */
+    bool bHubClosed = false;
     FText PendingTitleMessage;
 };

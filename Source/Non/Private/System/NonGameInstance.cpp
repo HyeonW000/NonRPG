@@ -1,6 +1,8 @@
 #include "System/NonGameInstance.h"
 #include "System/SaveGameSubsystem.h"
+#include "System/NonOnlineSession.h"
 #include "Engine/Engine.h"
+#include "Engine/NetDriver.h"
 #include "Engine/PendingNetGame.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
@@ -33,17 +35,23 @@ void UNonGameInstance::Shutdown()
     Super::Shutdown();
 }
 
+TSubclassOf<UOnlineSession> UNonGameInstance::GetOnlineSessionClass()
+{
+    return UNonOnlineSession::StaticClass();
+}
+
 void UNonGameInstance::StartSolo()
 {
 #if WITH_EDITOR
     // PIE 클라이언트 테스트: 타이틀로 나갔다 와도 같은 테스트 서버로 되돌아감
-    if (GetWorld() && GetWorld()->IsPlayInEditor() && !HubServerAddress.IsEmpty())
+    if (GetWorld() && GetWorld()->IsPlayInEditor() && !HubServerAddress.IsEmpty() && !bHubClosed)
     {
         JoinRoom(HubServerAddress);
         return;
     }
 #endif
     CurrentSlotIndex = 0;
+    bReturningToTown = false;
     PendingTitleMessage = FText::GetEmpty();
     UGameplayStatics::OpenLevel(this, FName(StartMapPath), true, TEXT("Slot=0"));
 }
@@ -51,6 +59,7 @@ void UNonGameInstance::StartSolo()
 void UNonGameInstance::HostRoom()
 {
     CurrentSlotIndex = 0;
+    bReturningToTown = false;
     PendingTitleMessage = FText::GetEmpty();
     UGameplayStatics::OpenLevel(this, FName(StartMapPath), true, TEXT("listen?Slot=0"));
 }
@@ -73,6 +82,7 @@ bool UNonGameInstance::JoinRoom(const FString& Address)
     }
 
     CurrentSlotIndex = 0;
+    bReturningToTown = false;
     PendingTitleMessage = FText::GetEmpty();
     bJoining = true;
     UE_LOG(LogTemp, Log, TEXT("[Title] 참가하기 %s"), *Clean);
@@ -147,6 +157,50 @@ void UNonGameInstance::HandleTravelFailure(UWorld* World, ETravelFailure::Type F
         ? LOCTEXT("JoinFailed", "접속하지 못했습니다. 주소와 방이 열려 있는지 확인해 주세요.")
         : LOCTEXT("TravelFailed", "맵을 열지 못했습니다."));
     bJoining = false;
+}
+
+bool UNonGameInstance::TryReturnToTown(UWorld* World, UNetDriver* NetDriver)
+{
+    // 게임 맵에서 방에 접속해 있던 경우만. 접속 중인 드라이버(PendingNetGame)의 실패는 NetDriver가 월드의 것과 다르다
+    if (bJoining || !World || World->bIsTearingDown || World->GetGameInstance() != this
+        || !NetDriver || NetDriver != World->GetNetDriver() || NetDriver->GetNetMode() != NM_Client)
+    {
+        return false;
+    }
+    const FString MapName = World->GetMapName();
+    if (MapName.Contains(TEXT("Lobby")) || MapName.Contains(TEXT("Title")))
+    {
+        return false;
+    }
+
+    const FWorldContext* Context = GetWorldContext();
+    if (!Context || Context->PendingNetGame)
+    {
+        return false;
+    }
+    if (bReturningToTown)
+    {
+        // 실패 하나에 여러 번 불림: 이동 대기 중이면 그대로, 이동이 이미 실패했으면 타이틀로
+        return !Context->TravelURL.IsEmpty();
+    }
+
+    UE_LOG(LogTemp, Log, TEXT("[Title] 방과의 연결이 끊김 -> 혼자 마을로"));
+    CurrentSlotIndex = 0;
+    bReturningToTown = true;
+    bHubClosed = true;
+    UGameplayStatics::OpenLevel(this, FName(StartMapPath), true, TEXT("Slot=0"));
+    return true;
+}
+
+bool UNonGameInstance::ConsumeReturnedToTown()
+{
+    if (!bReturningToTown)
+    {
+        return false;
+    }
+    bReturningToTown = false;
+    PendingTitleMessage = FText::GetEmpty();
+    return true;
 }
 
 bool UNonGameInstance::RemoveLocalPlayer(ULocalPlayer* ExistingPlayer)

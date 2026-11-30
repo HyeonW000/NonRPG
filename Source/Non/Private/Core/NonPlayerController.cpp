@@ -1446,6 +1446,12 @@ bool ANonPlayerController::LoadLocalSpawnData(int32 SlotIndex, FNonSpawnCharacte
   OutData.EquippedItems = Save->EquippedItems;
   OutData.SavedMapName = Save->SavedMapName;
   OutData.PlayerTransform = Save->PlayerTransform;
+
+  // 방장이 나가 마을로 돌아온 경우: 싸우던 자리가 아니라 시작 지점에서
+  const UNonGameInstance *GI = Cast<UNonGameInstance>(GetGameInstance());
+  if (GI && GI->IsReturningToTown()) {
+    OutData.SavedMapName = NAME_None;
+  }
   return true;
 }
 
@@ -1560,6 +1566,11 @@ void ANonPlayerController::CheckSaveApplied() {
   }
   RestoreLocalQuickSlots();
   SaveSys->SetSaveReady(true);
+
+  UNonGameInstance *GI = Cast<UNonGameInstance>(GetGameInstance());
+  if (GI && GI->ConsumeReturnedToTown()) {
+    Client_AddSystemMessage(TEXT("방과의 연결이 끊겨 마을로 돌아왔습니다."));
+  }
 }
 
 void ANonPlayerController::ClientRequestSave_Implementation() {
