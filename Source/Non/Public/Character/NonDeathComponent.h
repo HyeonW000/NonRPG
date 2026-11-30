@@ -74,4 +74,7 @@ protected:
   void Multicast_OnRevive(bool bInPlace);
 
   ANonCharacterBase *GetOwnerCharacter() const;
+
+  // 내 캐릭터면 곧바로 저장 요청 (죽음·부활 기록)
+  void RequestLocalSave() const;
 };

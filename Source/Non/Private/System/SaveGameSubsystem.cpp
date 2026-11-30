@@ -118,6 +118,8 @@ void USaveGameSubsystem::FillSaveData(UNonSaveGame* SaveInst, ANonCharacterBase*
     SaveInst->PlayerTransform = NonChar->GetActorTransform();
     SaveInst->SavedMapName = FName(*UGameplayStatics::GetCurrentLevelName(NonChar, true));
     SaveInst->PlayerName = NonChar->GetPlayerName();
+    SaveInst->bWasDead = NonChar->IsDead();
+    SaveInst->bWasInCombat = !SaveInst->bWasDead && NonChar->IsInCombat();
 
     if (const UNonAttributeSet* AS = Cast<UNonAttributeSet>(NonChar->GetAttributeSet()))
     {

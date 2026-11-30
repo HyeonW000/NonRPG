@@ -51,7 +51,7 @@
 | CCTag | 부여 CC 태그 | State.CrowdControl.Stun |
 | CCDuration | 초 | 1.5 |
 | GroggyBuildup | 보스 그로기 누적량 | 15 |
-| ThreatMultiplier | 어그로 배율 (기본 1.0) | 2.0 |
+| ThreatMultiplier | 어그로 배율 (기본 1.0). 데이터: Combat.ThreatMultiplier | 3.0 |
 | ChainNext | 연계 2단계 SkillId | |
 | Prerequisite | 선행 스킬 (SkillId:Lv) | |
 | bSuperArmor | 시전 중 슈퍼아머 | false |
@@ -60,40 +60,45 @@
 
 ## 2. 클래스별 스킬 표
 
-### 2.1 디펜더 (Defender) — 탱커 / 주 자원 스태미나 / 기본 무기 Weapon.Type.Sword + Weapon.Type.Shield
+### 2.1 디펜더 (Defender) — 탱커 / 주 자원 기력 / 기본 무기 Weapon.Type.Sword + Weapon.Type.Shield
 | SkillId | Name | Type | Role | Delivery | DamageType | Coefficient | Cost | Cooldown | CCTag / Duration | GroggyBuildup | ThreatMultiplier | ChainNext | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Def_A_ShieldBash | 방패 밀치기 | Active | Aggro/CC | Melee | Physical | | | | | | | | 적중 시 보너스 어그로 |
-| Def_A_ShieldCharge | 방패 돌격 | Active | Mobility/CC | Melee | Physical | | | | Stun / | | | | |
+| Def_A_ShieldBash | 방패 밀치기 | Active | Aggro/CC | Melee | Physical | | | | | | 4.0 | | 적중 시 보너스 어그로 |
+| Def_A_ShieldDash | 방패 돌진 | Active | Mobility/CC | Melee | Physical | 1.2 / 1.4 / 1.6 | 20 / 19 / 18 기력 | 12 / 11 / 10 | Stun / 1.0 / 1.2 / 1.5 | 10 | 3.0 | | 구현 2026-12-01. 검방패 필요. 보스는 기절 없이 그로기만 |
 | Def_A_GiantShield | 거대 수호의 방패 | Active | Buff | Self | None | | | | | | | | 등 뒤 State.SafeZone, 이동 차단 |
-| Def_A_EarthJudgment | 대지의 심판 | Active | Aggro | Self | Physical | | | 12~15 [제안] | | | | | 최상위 어그로 + 4~5초 고정 |
-| Def_A_TauntingShout | 도발의 외침 | Active | Aggro | Self | None | | | 12~15 [제안] | | | | | 최상위 어그로 + 4~5초 고정 |
+| Def_A_EarthJudgment | 대지의 심판 | Active | Aggro | Self | Physical | | | 12 | | | | | 도발 10m, 5초 고정 (Taunt 칸, 기능 구현됨 / 몽타주 대기) |
+| Def_A_TauntingShout | 도발의 외침 | Active | Aggro | Self | None | | | 12 | | | | | 도발 10m, 5초 고정 (Taunt 칸, 기능 구현됨 / 몽타주 대기) |
 | Def_A_IronStance | 철벽 자세 | Active | Sustain | Self | None | | | | | | | | 막아낸 피해 일부 HP 회복 [제안] |
-| Def_A_Neutralize | 무력화 | Active | CC | Melee | Physical | | | | | | | | 적중 시 보너스 어그로 + 그로기 |
+| Def_A_Neutralize | 무력화 | Active | CC | Melee | Physical | | | | | | 4.0 | | 적중 시 보너스 어그로 + 그로기 |
 | Def_A_Intercept | 가로채기 | Active | Aggro | Melee | None | | | | | | | | 신규: 아군 앞으로 돌진해 대신 막음 |
 | Def_CB_ShieldBastion | 방패 장벽 전개 | ComboBreaker | Sustain | Self | None | | | | Knockback / | | | | 3초 가드 100%. 모션: Architecture 3.6 |
 | Def_P_PlateMastery | 판금 마스터리 | Passive | Buff | | | | | | | | | | 판금 3부위 이상 시 장점 +10%, 단점 50% 완화 [제안] |
 | Def_P_GuardSuccess | (패시브) | Passive | | | | | | | | | | | Buff.Passive.Defender.GuardSuccess |
 | Def_A_[TBD] | [TBD] | Ultimate | | | | | | | | | | | |
 
-### 2.2 버서커 (Berserker) — 근접 딜러 / 주 자원 스태미나(일부 체력) / 기본 무기 Weapon.Type.GreatSword
+### 2.2 버서커 (Berserker) — 근접 딜러 / 주 자원 기력(일부 체력) / 기본 무기 Weapon.Type.GreatSword
 | SkillId | Name | Type | Role | Delivery | DamageType | Coefficient | Cost | Cooldown | CCTag / Duration | GroggyBuildup | ThreatMultiplier | ChainNext | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Ber_A_DownwardSlash | 내려치기 | Active | Damage/CC | Melee | Physical | | | | Knockback / | | | Ber_A_ChainStrike | |
-| Ber_A_ChainStrike | 연쇄 타격 | Active | Damage | Melee | Physical | | | | | | | | 연계 2단계 |
+| Ber_A_Crush | 분쇄 | Active | Damage/CC | Melee | Physical | 1.8 / 2.0 / 2.2 / 2.4 / 2.6 | 20 기력 (레벨당 -1) | 15 (레벨당 -1) | Knockdown / | 5 | | Ber_A_ChainStrike | 구현됨 |
+| Ber_A_ChainStrike | 파쇄 | Active | Damage | Melee | Physical | 1.8 / 2.2 / 2.6 / 3.0 / 3.4 | 20 기력 (레벨당 -1) | 2 | | | | | 구현됨. 연계 2단계 (단독 사용 불가) |
 | Ber_A_OverlordCharge | 패왕 돌진 | Active | Mobility | Melee | Physical | | | | | | | | |
-| Ber_A_LeapDodgeSlash | 도약 회피 베기 | Active | Mobility | Melee | Physical | | | | | | | | 회피공격기 (초반 무적) |
+| Ber_A_DodgeAttack | 회피공격 | Active | Mobility | Melee | Physical | 1.2 / 1.4 / 1.6 | 15 기력 | 6 | | | | | 구현됨. 초반 무적 |
+| Ber_A_LeapSlam | 도약 강타 | Active | Damage/CC | Melee | Physical | 2.4 / 3.0 / 3.6 / 4.2 / 4.8 | 35 기력 (레벨당 -1) | 20 | Knockdown / | | | | 구현됨. 분노 중에만 사용 |
 | Ber_A_SpinningAnnihilation | 참마대회전 | Active | Damage | Melee | Physical | | | | | | | | Movement.CastWalk |
 | Ber_A_Smash | 강타 | Active | Damage | Melee | Physical | | | | | | | | |
-| Ber_A_Rage | 광포화(가칭) | Active | Buff | Self | None | | | | | | | | Buff.Berserker.Rage 부여. 공격력↑ / 받는 피해↑. 무기 무관 |
-| Ber_A_Calm | 평정(가칭) | Active | Sustain | Self | None | | | ≥ 광포화 지속시간 [제안] | | | | | 광포화 중: 광포화 해제 + 최대 HP 10/12/15% + 스태미나 회복 / 광포화 없음: 스태미나만 회복. 무기 무관 |
+| Ber_A_Berserk | 격노 | Active | Buff | Self | None | | 30 기력 | 60 / 55 / 50 | | | | | 구현됨. 분노 돌입 + 자신과 10m 안 아군 공격력 10% (10 / 12 / 15초). 받는 피해 증가는 미구현 |
+| Ber_A_Tranquility | 평정 | Active | Sustain | Self | None | | 없음 | 32 / 31 / 30 | | | | | 구현됨. 기력 50 / 60 / 70 회복. 분노 중: 최대 HP 10 / 15 / 20% 회복 + 분노 해제 |
 | Ber_A_Bloodthirst | 피의 갈망 | Active | Damage | Melee | Physical | | | | | | | | 역할 재검토 (자가 회복은 평정이 담당) |
 | Ber_P_BloodJoy | 피의 환희(가칭) | Passive | Sustain | | | | | | | | | | 치명타 시 최대 HP 0.5~1% 확정 회복, 내부 쿨 1초 [제안] |
 | Ber_A_Mad | 광란 | Ultimate | Damage | Melee | Physical | | | | | | | | |
 | Ber_CB_GiantsLeap | 야수의 도약 | ComboBreaker | Sustain | Self | None | | | | | | | | |
 | Ber_P_ExtremeFervor | (패시브) | Passive | | | | | | | | | | | Buff.Passive.Berserker.ExtremeFervor |
+| Ber_P_Rage | 분노 | Passive | | | | | | | | | | | 구현됨. 타격 누적 또는 격노로 분노 돌입, 15초 치명타 +10% |
+| Ber_P_RageMastery | 분노 숙련 | Passive | | | | | | | | | | | 구현됨. 분노에 필요한 적중 횟수 감소 |
+| Ber_P_RageDuration | 지속적 분노 | Passive | | | | | | | | | | | 구현됨. 분노 시간 +5 / +10초 |
+| Ber_P_WeaponMastery | 무기 숙련 | Passive | | | | | | | | | | | 구현됨. 물리 공격력 +2 / 4 / 6 / 8 / 10% (어떤 무기를 들어도 적용) |
 
-### 2.3 어쌔신 (Assassin) — 근접 딜러 / 주 자원 스태미나 / 기본 무기 Weapon.Type.Dagger
+### 2.3 어쌔신 (Assassin) — 근접 딜러 / 주 자원 기력 / 기본 무기 Weapon.Type.Dagger
 | SkillId | Name | Type | Role | Delivery | DamageType | Coefficient | Cost | Cooldown | CCTag / Duration | GroggyBuildup | ThreatMultiplier | ChainNext | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Asn_A_ShadowSlash | 그림자 베기 | Active | Damage | Melee | Physical | | | | | | | | |
@@ -105,7 +110,7 @@
 | Asn_CB_ShadowSlip | 그림자 소멸 | ComboBreaker | Mobility | Self | None | | | | | | | | 공격자 배후 순간이동 |
 | Asn_P_ShadowClone | (패시브) | Passive | | | | | | | | | | | Buff.Passive.Assassin.ShadowClone |
 
-### 2.4 소서러 (Sorcerer) — 원거리 딜러 / 주 자원 마나 / 기본 무기 Weapon.Type.Staff
+### 2.4 소서러 (Sorcerer) — 원거리 딜러 / 주 자원 법력 / 기본 무기 Weapon.Type.Talisman (부적)
 | SkillId | Name | Type | Role | Delivery | DamageType | Coefficient | Cost | Cooldown | CCTag / Duration | GroggyBuildup | ThreatMultiplier | ChainNext | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Sor_A_FireArrow | 화염 화살 | Active | Damage | A | Magical | | | | | | | | Element.Fire |
@@ -131,7 +136,7 @@
 | Arc_P_WeakPointLock | (패시브) | Passive | | | | | | | | | | | Buff.Passive.Archer.WeakPointLock |
 | Arc_P_NaturesBreath | 자연의 숨결 | Passive | Sustain | | | | | | | | | | 5초 지속 재생 [제안] |
 
-### 2.6 클레릭 (Cleric) — 힐러/지원 / 주 자원 마나 / 기본 무기 Weapon.Type.Mace 또는 Weapon.Type.Staff [TBD]
+### 2.6 클레릭 (Cleric) — 힐러/지원 / 주 자원 법력 / 기본 무기 Weapon.Type.Staff (석장)
 | SkillId | Name | Type | Role | Delivery | DamageType | Coefficient | Cost | Cooldown | CCTag / Duration | GroggyBuildup | ThreatMultiplier | ChainNext | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Clr_A_Heal | 치유 | Active | Heal | Self | None | | | | | | | | 자신 중심 범위힐 |
@@ -139,7 +144,7 @@
 | Clr_A_SanctuaryOfLife | 생명의 성역 | Active | Heal | C | None | | | | | | | | 지면 장판힐 |
 | Clr_A_PurifyingLight | 정화의 빛 | Active | Damage | B | Magical | | | | | | | | Element.Holy |
 | Clr_A_AngelWings | 천사의 날개 | Active | Mobility | Self | None | | | | | | | | |
-| Clr_A_Aura | 오라 | Active | Buff | Self | None | | | | | | | | 반경 8~12m, 방어/스태미나/공격 토글 [제안] |
+| Clr_A_Aura | 오라 | Active | Buff | Self | None | | | | | | | | 반경 8~12m, 방어/기력/공격 토글 [제안] |
 | Clr_A_GoddessBlessing | 여신의 축복 | Ultimate | Heal | Self | None | | | | | | | | 범위 부활 + 회복 |
 | Clr_ [TBD] | | Active | | | | | | | | | | | 신성 딜 장판 등 |
 | Clr_CB_HolyBarrier | 신의 가호 | ComboBreaker | Sustain | Self | None | | | | | | | | [보류] |

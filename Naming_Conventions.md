@@ -36,7 +36,8 @@
 | 양손 대검 | `GreatSword` | `GreatSword` | `Weapon.Type.GreatSword` | `GreatSword` |
 | 방패 | `Shield` | (한손검 자세에 포함) | `Weapon.Type.Shield` | `Shield` |
 | 검방패 (한손검 + 방패를 아이템 하나로, 2026-11-28) | `SwordShield` | `SwordShield` | `Weapon.Type.Sword` + `Weapon.Type.Shield` | 칼 `Sword`, 방패 `Shield` |
-| 지팡이 | `Staff` | `Staff` | `Weapon.Type.Staff` | `Staff` |
+| 지팡이(석장) | `Staff` | `Staff` | `Weapon.Type.Staff` | `Staff` |
+| 부적 (2026-12-01 결정, 구현 전) | `Talisman` | `Talisman` | `Weapon.Type.Talisman` | `Talisman` |
 | 맨손 | | `Unarmed` | | |
 
 ### 열거형 통합 기록 (2026-11-26 정리 완료)
@@ -102,7 +103,7 @@
 | 퀘스트·기타 | `Quest_이름` / `Key_이름` | `Quest_OldLetter`, `Key_Dungeon01` |
 
 * 재질 단어: 금속 `Bronze` < `Iron` < `Steel`..., 방어구 재질 `Plate` / `Chain` / `Leather` / `Robe`, 나무 `Wood`.
-* 같은 종류·재질에 여러 개가 필요하면 고유 이름을 붙인다 (`SwordShield_Iron_Knight`). 뜻 없는 번호(`Potion1`)는 쓰지 않는다. 번호는 순서 자체가 뜻일 때만 (`Key_Dungeon01`).
+* 같은 종류·재질에 여러 개가 필요하면 고유 이름을 붙인다 (`SwordShield_Iron_Officer`). 뜻 없는 번호(`Potion1`)는 쓰지 않는다. 번호는 순서 자체가 뜻일 때만 (`Key_Dungeon01`).
 * 등급(Rarity)은 ID에 넣지 않는다 (데이터 컬럼). 강화 수치, 랜덤 옵션도 ID가 아니라 아이템 인스턴스 데이터.
 * 한 번 정한 ID는 바꾸지 않는다. 세이브(인벤토리·장비·퀵슬롯), 드롭 테이블, 상점 목록이 참조한다.
 * 대소문자만 다른 두 ID를 만들지 않는다. FName은 대소문자를 구분하지 않아 `Greatsword_Bronze`와 `GreatSword_Bronze`를 같은 ID로 본다.

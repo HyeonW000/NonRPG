@@ -1,5 +1,7 @@
 #include "UI/System/SystemMenuWidget.h"
 #include "Components/Button.h"
+#include "Components/TextBlock.h"
+#include "Character/NonCharacterBase.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Core/NonUIManagerComponent.h"
 #include "System/NonGameInstance.h" // [New]
@@ -52,23 +54,87 @@ void USystemMenuWidget::OnCloseClicked()
 
 // ... existing code ...
 
-void USystemMenuWidget::OnQuitClicked()
+void USystemMenuWidget::NativeDestruct()
 {
-    if (UGameInstance* GI = GetGameInstance())
+    CloseLeavePopup();
+    Super::NativeDestruct();
+}
+
+bool USystemMenuWidget::ShowLeaveConfirmIfNeeded(bool bQuit)
+{
+    const ANonCharacterBase* Char = Cast<ANonCharacterBase>(GetOwningPlayerPawn());
+    if (!Char || !LeaveConfirmPopupClass)
     {
-        if (USaveGameSubsystem* SaveSys = GI->GetSubsystem<USaveGameSubsystem>())
-        {
-            SaveSys->SaveGame();
-        }
+        return false;
+    }
+    const bool bDead = Char->IsDead();
+    if (!bDead && !Char->IsInCombat())
+    {
+        return false;
     }
 
-    if (APlayerController* PC = GetOwningPlayer())
+    CloseLeavePopup();
+    LeavePopup = CreateWidget<UUserWidget>(GetOwningPlayer(), LeaveConfirmPopupClass);
+    if (!LeavePopup)
     {
-        UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, true);
+        return false;
+    }
+    bPendingQuit = bQuit;
+    if (UTextBlock* Message = Cast<UTextBlock>(LeavePopup->GetWidgetFromName(TEXT("TxtMessage"))))
+    {
+        Message->SetText(bDead
+            ? NSLOCTEXT("SystemMenu", "LeaveDead", "쓰러진 상태입니다.\n지금 나가면 부활 벌칙을 받고 시작 지점에서 다시 시작합니다.")
+            : NSLOCTEXT("SystemMenu", "LeaveCombat", "전투 중입니다.\n지금 나가면 시작 지점에서 다시 시작합니다."));
+    }
+    if (UButton* Confirm = Cast<UButton>(LeavePopup->GetWidgetFromName(TEXT("BtnConfirm"))))
+    {
+        Confirm->OnClicked.AddDynamic(this, &USystemMenuWidget::OnLeaveConfirmed);
+    }
+    if (UButton* Cancel = Cast<UButton>(LeavePopup->GetWidgetFromName(TEXT("BtnCancel"))))
+    {
+        Cancel->OnClicked.AddDynamic(this, &USystemMenuWidget::OnLeaveCancelled);
+    }
+    LeavePopup->AddToViewport(9999);
+    return true;
+}
+
+void USystemMenuWidget::CloseLeavePopup()
+{
+    if (LeavePopup)
+    {
+        LeavePopup->RemoveFromParent();
+        LeavePopup = nullptr;
+    }
+}
+
+void USystemMenuWidget::OnLeaveConfirmed()
+{
+    CloseLeavePopup();
+    LeaveGame(bPendingQuit);
+}
+
+void USystemMenuWidget::OnLeaveCancelled()
+{
+    CloseLeavePopup();
+}
+
+void USystemMenuWidget::OnQuitClicked()
+{
+    if (!ShowLeaveConfirmIfNeeded(true))
+    {
+        LeaveGame(true);
     }
 }
 
 void USystemMenuWidget::OnCharacterSelectClicked()
+{
+    if (!ShowLeaveConfirmIfNeeded(false))
+    {
+        LeaveGame(false);
+    }
+}
+
+void USystemMenuWidget::LeaveGame(bool bQuit)
 {
     // 1. 자동 저장
     if (UGameInstance* GI = GetGameInstance())
@@ -77,6 +143,15 @@ void USystemMenuWidget::OnCharacterSelectClicked()
         {
             SaveSys->SaveGame();
         }
+    }
+
+    if (bQuit)
+    {
+        if (APlayerController* PC = GetOwningPlayer())
+        {
+            UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, true);
+        }
+        return;
     }
 
     // 2. 로비 레벨로 이동 (OpenLevel)

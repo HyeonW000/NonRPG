@@ -115,10 +115,6 @@ public:
     FGameplayAttributeData ExpToNextLevel;
     ATTRIBUTE_ACCESSORS(UNonAttributeSet, ExpToNextLevel)
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_StatPoint, Category = "Level")
-    FGameplayAttributeData StatPoint;
-    ATTRIBUTE_ACCESSORS(UNonAttributeSet, StatPoint)
-
     UPROPERTY(EditAnywhere, BlueprintReadWrite, ReplicatedUsing = OnRep_SkillPoint, Category = "Level")
     FGameplayAttributeData SkillPoint;
     ATTRIBUTE_ACCESSORS(UNonAttributeSet, SkillPoint)
@@ -153,6 +149,5 @@ protected:
     UFUNCTION() virtual void OnRep_Level(const FGameplayAttributeData& OldValue);
     UFUNCTION() virtual void OnRep_Exp(const FGameplayAttributeData& OldValue);
     UFUNCTION() virtual void OnRep_ExpToNextLevel(const FGameplayAttributeData& OldValue);
-    UFUNCTION() virtual void OnRep_StatPoint(const FGameplayAttributeData& OldValue);
     UFUNCTION() virtual void OnRep_SkillPoint(const FGameplayAttributeData& OldValue);
 };

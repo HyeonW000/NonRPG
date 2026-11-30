@@ -9,6 +9,7 @@
 #include "GameFramework/Pawn.h"
 #include "Character/NonCharacterBase.h"
 #include "Combat/CombatSlotComponent.h"
+#include "Combat/NonThreatComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "AbilitySystemComponent.h"
 #include "Engine/Engine.h"
@@ -23,6 +24,42 @@ UBTService_UpdateTarget::UBTService_UpdateTarget()
     TargetActorKey.SelectedKeyName = TEXT("TargetActor");
     DistanceKey.SelectedKeyName = TEXT("DistanceToTarget");
     AngleKey.SelectedKeyName = TEXT("TargetAngle");
+}
+
+namespace
+{
+    // 공격·회전·경직·그로기처럼 중간에 대상을 바꾸면 안 되는 상태
+    bool IsBusyForTargetSwitch(const AEnemyCharacter* Self)
+    {
+        if (const ABossCharacter* Boss = Cast<ABossCharacter>(Self))
+        {
+            if (Boss->bIsGroggy || Boss->bIsTransitioningPhase || Boss->bIsPlayingPartBreak)
+            {
+                return true;
+            }
+        }
+        const UAbilitySystemComponent* ASC = Self->GetAbilitySystemComponent();
+        return ASC && (ASC->HasMatchingGameplayTag(NonTags::State_Attacking.GetTag())
+            || ASC->HasMatchingGameplayTag(NonTags::State_Turn.GetTag())
+            || ASC->HasMatchingGameplayTag(NonTags::State_Stunned.GetTag())
+            || ASC->HasMatchingGameplayTag(NonTags::State_HitReacting.GetTag()));
+    }
+}
+
+void UBTService_UpdateTarget::SwitchTarget(AEnemyCharacter* Self, UBlackboardComponent* BB, FName TargetKey,
+                                           AActor* OldTarget, AActor* NewTarget) const
+{
+    if (OldTarget)
+    {
+        if (UCombatSlotComponent* SlotComp = OldTarget->FindComponentByClass<UCombatSlotComponent>())
+        {
+            SlotComp->ReleaseSlot(Self);
+        }
+    }
+    BB->SetValueAsObject(TargetKey, NewTarget);
+    BB->SetValueAsObject(TEXT("TargetActor"), NewTarget);
+    Self->GetThreatComponent()->LastSwitchTime = Self->GetWorld()->GetTimeSeconds();
+    UE_LOG(LogTemp, Verbose, TEXT("[Threat] %s: %s -> %s"), *GetNameSafe(Self), *GetNameSafe(OldTarget), *GetNameSafe(NewTarget));
 }
 
 void UBTService_UpdateTarget::TickNode(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, float DeltaSeconds)
@@ -44,6 +81,9 @@ void UBTService_UpdateTarget::TickNode(UBehaviorTreeComponent& OwnerComp, uint8*
     UWorld* World = AIC->GetWorld();
     if (!World) return;
     const float Now = World->GetTimeSeconds();
+    UNonThreatComponent* Threat = Self->GetThreatComponent();
+    // 마지막으로 대상을 잡거나 바꾼 시각. 노드는 같은 BT를 쓰는 몬스터가 함께 쓰므로 몬스터 쪽에 저장
+    float& LastSwitchTime = Threat->LastSwitchTime;
 
     // 안전한 블랙보드 키 해석 (에디터 디테일 패널에서 미선택 시에도 기본 이름으로 완벽 폴백)
     const FName ActualTargetKey = (!TargetActorKey.IsNone() && TargetActorKey.SelectedKeyName != NAME_None)
@@ -63,14 +103,16 @@ void UBTService_UpdateTarget::TickNode(UBehaviorTreeComponent& OwnerComp, uint8*
     if (Curr)
     {
         bool bLoseTarget = false;
+        bool bResetThreat = false; // 전투가 끝난 경우 (복귀, 어그로 만료): 점수표를 지움
         FString LoseReason;
-        const float DistToCurr = FVector::Dist2D(Self->GetActorLocation(), Curr->GetActorLocation());
+        float DistToCurr = FVector::Dist2D(Self->GetActorLocation(), Curr->GetActorLocation());
 
         // 0) 플레이어가 죽었는지 검사
         if (ANonCharacterBase* TargetChar = Cast<ANonCharacterBase>(Curr)) {
             if (TargetChar->IsDead()) {
                 bLoseTarget = true;
                 LoseReason = TEXT("플레이어 사망");
+                Threat->RemovePlayer(TargetChar);
             }
         }
 
@@ -91,6 +133,7 @@ void UBTService_UpdateTarget::TickNode(UBehaviorTreeComponent& OwnerComp, uint8*
             if (bAggroExpired)
             {
                 bLoseTarget = true;
+                bResetThreat = true;
                 LoseReason = TEXT("피격 어그로 만료");
             }
         }
@@ -103,6 +146,7 @@ void UBTService_UpdateTarget::TickNode(UBehaviorTreeComponent& OwnerComp, uint8*
             if (DistFromHome > EffectiveHomeLeash)
             {
                 bLoseTarget = true;
+                bResetThreat = true;
                 Self->bIsLeashingHome = true; // ★ 스폰 지점 복귀 모드 돌입!
                 LoseReason = FString::Printf(TEXT("홈리쉬 초과(스폰거리 %.1f > %.1f)"), DistFromHome, EffectiveHomeLeash);
             }
@@ -124,10 +168,37 @@ void UBTService_UpdateTarget::TickNode(UBehaviorTreeComponent& OwnerComp, uint8*
                 if (InactiveDuration >= EffectiveTimeout)
                 {
                     bLoseTarget = true;
+                    bResetThreat = true;
                     Self->bIsLeashingHome = true;
                     LoseReason = FString::Printf(TEXT("전투 무반응 타임아웃(%.1f초 동안 전투 중단)"), InactiveDuration);
                 }
             }
+        }
+
+        if (bResetThreat)
+        {
+            Threat->ClearThreat();
+        }
+
+        // 대상이 죽거나 멀어짐: 점수가 있는 다음 사람으로 바로 넘어감
+        // 아직 쫓고 있음: 다른 사람의 점수가 충분히 높거나 도발당했으면 바꿈 (공격·회전 중에는 바꾸지 않음)
+        ANonCharacterBase* CurrPlayer = Cast<ANonCharacterBase>(Curr);
+        AActor* NextTarget = nullptr;
+        if (bLoseTarget && !bResetThreat)
+        {
+            NextTarget = Threat->FindNextTarget(Curr, ExitRadius);
+        }
+        else if (!bLoseTarget && CurrPlayer && !IsBusyForTargetSwitch(Self))
+        {
+            ANonCharacterBase* Wanted = Threat->EvaluateTarget(CurrPlayer, ExitRadius);
+            NextTarget = (Wanted != CurrPlayer) ? Wanted : nullptr;
+        }
+        if (NextTarget)
+        {
+            SwitchTarget(Self, BB, ActualTargetKey, Curr, NextTarget);
+            Curr = NextTarget;
+            DistToCurr = FVector::Dist2D(Self->GetActorLocation(), Curr->GetActorLocation());
+            bLoseTarget = false;
         }
 
         if (bLoseTarget)
@@ -250,6 +321,12 @@ void UBTService_UpdateTarget::TickNode(UBehaviorTreeComponent& OwnerComp, uint8*
             bool bPlayerNearby = false;
             const bool bInsideLeashBuffer = (DistFromHome < (EffectiveHomeLeash - 500.0f));
 
+            // 영역 안으로 돌아온 뒤에는 도발에도 반응 (영역 밖에서 반응하면 바로 다시 돌아가서 왔다 갔다 함)
+            if (bInsideLeashBuffer && Threat->GetActiveTaunter(ExitRadius))
+            {
+                bPlayerNearby = true;
+            }
+
             if (bInsideLeashBuffer)
             {
                 for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
@@ -322,6 +399,13 @@ void UBTService_UpdateTarget::TickNode(UBehaviorTreeComponent& OwnerComp, uint8*
             }
         }
 
+        // 점수가 남아 있는 사람이 있으면 가까운 사람보다 먼저
+        if (ANonCharacterBase* ThreatTarget = Threat->FindNextTarget(nullptr, ExitRadius))
+        {
+            BestTarget = ThreatTarget;
+            BestDist = FVector::Dist2D(Self->GetActorLocation(), ThreatTarget->GetActorLocation());
+        }
+
         if (BestTarget)
         {
             bool bCanAggro = true;
@@ -338,7 +422,8 @@ void UBTService_UpdateTarget::TickNode(UBehaviorTreeComponent& OwnerComp, uint8*
             {
                 // ★ [순서 제어] 선공(Preemptive) 일반 몬스터이고 아직 어그로가 끌리지 않은 상태라면 0.8초 경계 반응 수행
                 // (단, 보스는 패트롤 루프 간섭 없이 처음 서 있던 방향 그대로에서 즉시 플레이어를 향해 턴/전투를 시작하도록 경계 딜레이 생략!)
-                if (!Self->IsBoss() && Self->AggroStyle == EAggroStyle::Preemptive && !Self->IsAggro())
+                const bool bTaunted = Threat->GetActiveTaunter(ExitRadius) != nullptr; // 도발당했으면 경계 없이 바로
+                if (!Self->IsBoss() && Self->AggroStyle == EAggroStyle::Preemptive && !Self->IsAggro() && !bTaunted)
                 {
                     const bool bCanAlert = ((Now - Self->LastAlertTime) >= 12.0f);
                     if (bCanAlert)

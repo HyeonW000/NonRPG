@@ -14,6 +14,8 @@
 #include "Core/NonPlayerController.h"
 #include "Core/NonUIManagerComponent.h"
 #include "Equipment/EquipmentComponent.h"
+#include "Engine/GameInstance.h"
+#include "System/SaveGameSubsystem.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameplayEffect.h"
 #include "TimerManager.h"
@@ -27,6 +29,16 @@ ANonCharacterBase *UNonDeathComponent::GetOwnerCharacter() const {
   return Cast<ANonCharacterBase>(GetOwner());
 }
 
+void UNonDeathComponent::RequestLocalSave() const {
+  const ANonCharacterBase *Owner = GetOwnerCharacter();
+  const UGameInstance *GI = Owner ? Owner->GetGameInstance() : nullptr;
+  if (!GI || !Owner->IsLocallyControlled())
+    return;
+  if (USaveGameSubsystem *SaveSys = GI->GetSubsystem<USaveGameSubsystem>()) {
+    SaveSys->RequestSaveSoon(0.f);
+  }
+}
+
 void UNonDeathComponent::HandleDeath() {
   ANonCharacterBase *Owner = GetOwnerCharacter();
   if (!Owner || Owner->bDied)
@@ -34,6 +46,7 @@ void UNonDeathComponent::HandleDeath() {
 
   Owner->bDied = true;
   Owner->SetForceFullBody(true); // 사망 시 즉시 풀바디 모드
+  RequestLocalSave();            // 죽은 채 강제 종료해도 기록이 남게
 
   // 늦게 접속한 사람용 사망 시각 (OnRep_DeathServerTime)
   if (Owner->HasAuthority() && GetWorld()) {
@@ -222,6 +235,7 @@ void UNonDeathComponent::Multicast_OnRevive_Implementation(bool bInPlace) {
     return;
 
   Owner->bDied = false;
+  RequestLocalSave();
 
   // 사망 시 켰던 FullBody 모드 해제
   Owner->SetForceFullBody(false);

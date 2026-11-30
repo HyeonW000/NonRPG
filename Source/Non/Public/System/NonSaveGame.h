@@ -189,6 +189,14 @@ public:
     UPROPERTY(SaveGame, BlueprintReadWrite, Category = "Player")
     FTransform PlayerTransform;
 
+    /** 죽은 채 나감: 다음 입장은 시작 지점 + 부활 벌칙 (설계서 7장). 옛 세이브에는 없는 칸이라 false로 읽힘 */
+    UPROPERTY(SaveGame, BlueprintReadWrite, Category = "Player")
+    bool bWasDead = false;
+
+    /** 전투 중에 나감: 다음 입장은 시작 지점 (벌칙 없음) */
+    UPROPERTY(SaveGame, BlueprintReadWrite, Category = "Player")
+    bool bWasInCombat = false;
+
     /* 스킬 데이터 */
     UPROPERTY(SaveGame, BlueprintReadWrite, Category = "Skill")
     int32 SkillPoints = 0;

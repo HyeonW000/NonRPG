@@ -43,7 +43,7 @@ FString NonItemSet::FormatBonus(const FItemSetBonus& Bonus)
     switch (Bonus.Stat)
     {
     case EItemSetStat::MaxHP:             Label = TEXT("최대 체력"); break;
-    case EItemSetStat::MaxMP:             Label = TEXT("최대 마나"); break;
+    case EItemSetStat::MaxMP:             Label = TEXT("최대 법력"); break;
     case EItemSetStat::AttackPower:       Label = TEXT("공격력"); break;
     case EItemSetStat::MagicPower:        Label = TEXT("주문력"); break;
     case EItemSetStat::Defense:           Label = TEXT("방어력"); break;

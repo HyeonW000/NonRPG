@@ -64,6 +64,7 @@ protected:
     virtual void TickNode(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, float DeltaSeconds) override;
 
 private:
-    /** 마지막 타겟 상태 전환 시각 */
-    float LastSwitchTime = -1.f;
+    /** 대상을 NewTarget으로 바꿈 (블랙보드, 포위 슬롯, 복제 대상) */
+    void SwitchTarget(class AEnemyCharacter* Self, class UBlackboardComponent* BB, FName TargetKey,
+                      AActor* OldTarget, AActor* NewTarget) const;
 };

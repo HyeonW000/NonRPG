@@ -1,4 +1,5 @@
 ﻿#include "Character/NonCharacterBase.h"
+#include "Combat/NonThreatComponent.h"
 #include "Core/NonGameplayTags.h"
 #include "Ability/GA_ComboBase.h"
 #include "Ability/NonAbilitySystemComponent.h"
@@ -1671,7 +1672,7 @@ void ANonCharacterBase::LevelUp() {
     AbilitySystemComponent->SetNumericAttributeBase(
         AttributeSet->GetMPAttribute(), AttributeSet->GetMaxMP());
 
-    // ── 스탯/스킬 포인트(어트리뷰트 기반) ──
+    // ── 스킬 포인트(어트리뷰트 기반). 스탯은 찍지 않음 [확정 v3.18] ──
     // (생략: DataAccess를 통해 포인트 지급 로직 추가 가능)
 
     // 레벨업 직후 저장: 세이브는 이 캐릭터 주인의 PC에 있으므로 그 PC에 저장 요청
@@ -1679,10 +1680,7 @@ void ANonCharacterBase::LevelUp() {
     if (ANonPlayerController *OwnerPC = Cast<ANonPlayerController>(GetController())) {
       OwnerPC->ClientRequestSave();
     }
-    float CurrentStat = AttributeSet->GetStatPoint();
     float CurrentSkill = AttributeSet->GetSkillPoint();
-    AbilitySystemComponent->SetNumericAttributeBase(
-        AttributeSet->GetStatPointAttribute(), CurrentStat + 5.f);
     AbilitySystemComponent->SetNumericAttributeBase(
         AttributeSet->GetSkillPointAttribute(), CurrentSkill + 5.f);
 
@@ -2022,6 +2020,7 @@ void ANonCharacterBase::ApplyDamageAt(float Amount, AActor *DamageInstigator,
   // 🛡️ 가드 중 피격 시: 전방 180도 범위일 때만 가드 성공! (등 뒤에서 맞으면 가드 뚫림!)
   // 가드 판정은 GuardComponent가 담당 (성공 시 피해 감소 + 가드 피격 몽타주)
   bool bParried = false;
+  const float DamageBeforeGuard = Amount;
   const bool bGuardBlocked = GuardComponent && GuardComponent->ResolveIncomingHit(Amount, bFrontalHit, ReactionTag, DamageInstigator, &bParried);
 
   // 패링 성공: 피해·피격 리액션 없음 (설계서 5장 16)
@@ -2029,6 +2028,13 @@ void ANonCharacterBase::ApplyDamageAt(float Amount, AActor *DamageInstigator,
   {
       HandleParrySuccess(DamageInstigator, WorldLocation, bRangedHit);
       return;
+  }
+
+  // 맞은 피해도 어그로로 인정 (가드로 줄기 전 피해 기준, 설계서 6장)
+  if (HasAuthority()) {
+    if (AEnemyCharacter *AttackerEnemy = Cast<AEnemyCharacter>(DamageInstigator)) {
+      AttackerEnemy->GetThreatComponent()->AddReceivedThreat(this, DamageBeforeGuard);
+    }
   }
 
   if (!bGuardBlocked)
@@ -2189,13 +2195,20 @@ void ANonCharacterBase::ApplySpawnSaveData(const FNonSpawnCharacterData &Data) {
 
   // 5. HP·MP (Max를 넘지 않게). 세트 효과가 최대치를 올리므로 장비 다음에 적용
   if (AbilitySystemComponent && AttributeSet) {
-    if (Data.CurrentHP > 0.f) {
-      AbilitySystemComponent->SetNumericAttributeBase(AttributeSet->GetHPAttribute(),
-                                                      FMath::Min(Data.CurrentHP, AttributeSet->GetMaxHP()));
-    }
-    if (Data.CurrentMP > 0.f) {
-      AbilitySystemComponent->SetNumericAttributeBase(AttributeSet->GetMPAttribute(),
-                                                      FMath::Min(Data.CurrentMP, AttributeSet->GetMaxMP()));
+    if (Data.bWasDead) {
+      // 죽은 채 나갔음: 부활 지점에서 부활한 것과 같게 (가득 회복 + 벌칙, 설계서 7장)
+      AbilitySystemComponent->SetNumericAttributeBase(AttributeSet->GetHPAttribute(), AttributeSet->GetMaxHP());
+      AbilitySystemComponent->SetNumericAttributeBase(AttributeSet->GetMPAttribute(), AttributeSet->GetMaxMP());
+      ApplyResurrectionPenalty();
+    } else {
+      if (Data.CurrentHP > 0.f) {
+        AbilitySystemComponent->SetNumericAttributeBase(AttributeSet->GetHPAttribute(),
+                                                        FMath::Min(Data.CurrentHP, AttributeSet->GetMaxHP()));
+      }
+      if (Data.CurrentMP > 0.f) {
+        AbilitySystemComponent->SetNumericAttributeBase(AttributeSet->GetMPAttribute(),
+                                                        FMath::Min(Data.CurrentMP, AttributeSet->GetMaxMP()));
+      }
     }
   }
 
@@ -2500,6 +2513,11 @@ void ANonCharacterBase::HandleParrySuccess(AActor *Attacker, const FVector &Worl
       EventData.Target = this;
       AbilitySystemComponent->HandleGameplayEvent(Tag_ParrySuccess, &EventData);
     }
+  }
+
+  // 패링 보너스 어그로 (설계서 6장)
+  if (AEnemyCharacter *ParriedEnemy = Cast<AEnemyCharacter>(Attacker)) {
+    ParriedEnemy->GetThreatComponent()->AddParryThreat(this);
   }
 
   // 원거리(투사체) 패링: 쏜 적에게는 경직/그로기를 주지 않음 (멀리 있는 적이 화살이 막혔다고 경직되면 어색함)

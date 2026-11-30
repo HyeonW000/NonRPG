@@ -10,7 +10,7 @@ UENUM(BlueprintType)
 enum class EItemSetStat : uint8
 {
     MaxHP             UMETA(DisplayName = "최대 체력"),
-    MaxMP             UMETA(DisplayName = "최대 마나"),
+    MaxMP             UMETA(DisplayName = "최대 법력"),
     AttackPower       UMETA(DisplayName = "공격력"),
     MagicPower        UMETA(DisplayName = "주문력"),
     Defense           UMETA(DisplayName = "방어력"),

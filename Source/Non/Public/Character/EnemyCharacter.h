@@ -184,7 +184,15 @@ public:
     // 현재 추적(어그로) 중인 대상. 서버(BTService_UpdateTarget)에서 설정, 클라이언트로 복제.
     // 클라이언트는 이 값으로 "나를 노리는 적"을 판단해 머리 위 HP바/상단 타겟 HUD를 표시.
     void SetAggroTarget(AActor* NewTarget);
+    UFUNCTION(BlueprintPure, Category = "AI|Aggro")
     AActor* GetAggroTarget() const { return AggroTarget; }
+
+    // 도발당함 (서버). 싸우던 중이 아니어도 시전자를 쫓게 함: 쉬는 중, 경계 중, 맞아야 싸우는 몬스터 포함
+    UFUNCTION(BlueprintCallable, Category = "AI|Aggro")
+    void OnTaunted(class ANonCharacterBase* Taunter, float Duration);
+
+    // 어그로 점수표 (서버 전용, 설계서 6장)
+    class UNonThreatComponent* GetThreatComponent() const { return ThreatComponent; }
 
     // 후방 공격 몽타주인지 (BossData 스킬 목록의 SkillCategoryTag = Enemy.Skill.Back 기준, 이름 무관)
     // 서버에서는 지금 실행 중인 어빌리티의 Enemy.Skill.Back 에셋 태그도 함께 본다
@@ -552,6 +560,9 @@ private:
     bool HasDeadTag() const;
     void AddDeadTag();
 
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "AI|Aggro", meta = (AllowPrivateAccess = "true"))
+    TObjectPtr<class UNonThreatComponent> ThreatComponent;
 
     bool bAggroByHit = false;
     float LastAggroByHitTime = -1000.f;

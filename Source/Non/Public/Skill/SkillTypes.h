@@ -175,6 +175,10 @@ struct FSkillCombatInfo
     UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0.0"))
     float GroggyAmount = 0.f;
 
+    /** 어그로 배율: 이 스킬로 준 피해의 어그로를 몇 배로 칠지 (기본 1, 설계서 6장) */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0.0"))
+    float ThreatMultiplier = 1.f;
+
     /** [선택] 풀바디 모션 강제 여부 (기본 true = 전신 몽타주 재생, false = 상체 블렌딩 몽타주로 이동 중 시전 가능!) */
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
     bool bForceFullBody = true;
@@ -267,6 +271,25 @@ struct FSkillStatusEffectInfo
     /** 레벨별 상태이상 수치/계수 */
     UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (EditCondition = "bHasStatusEffect", EditConditionHides))
     TArray<float> StatusEffectValues;
+};
+
+/** 도발 설정 (설계서 6장): 시전 순간 반경 안의 몬스터가 시전자를 노림 (보스, 쉬는 몬스터 포함. 싸우지 않는 몬스터는 벽 너머 제외) */
+USTRUCT(BlueprintType)
+struct FSkillTauntInfo
+{
+    GENERATED_BODY()
+
+    /** 도발 스킬인가? */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly)
+    bool bIsTaunt = false;
+
+    /** 도발 반경 (cm) */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (EditCondition = "bIsTaunt", EditConditionHides, ClampMin = "0.0"))
+    float Radius = 1000.f;
+
+    /** 레벨별 고정 시간 (초). 비어 있으면 5초 */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (EditCondition = "bIsTaunt", EditConditionHides))
+    TArray<float> Durations;
 };
 
 /** 6. 연계 콤보 및 특수 상태 설정 */
@@ -395,6 +418,10 @@ struct FSkillRow
     /** 5. 상태이상 및 CC기 */
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
     FSkillStatusEffectInfo StatusEffect;
+
+    /** 도발 */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (EditCondition = "Type == ESkillType::Active", EditConditionHides))
+    FSkillTauntInfo Taunt;
 
     /** 6. 콤보 및 특수 상태 (분노) */
     UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (EditCondition = "Type == ESkillType::Active", EditConditionHides))

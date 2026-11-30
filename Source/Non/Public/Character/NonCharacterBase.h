@@ -772,6 +772,11 @@ public:
   void SetLastSkillGroggy(float InGroggy) { CachedSkillGroggy = FMath::Max(0.f, InGroggy); }
   float GetLastSkillGroggy() const { return CachedSkillGroggy; }
 
+  // 어그로 배율 (현재 스킬). 평타 시작 시 1로 초기화 (설계서 6장)
+  float CachedSkillThreat = 1.f;
+  void SetLastSkillThreat(float InMultiplier) { CachedSkillThreat = FMath::Max(0.f, InMultiplier); }
+  float GetLastSkillThreat() const { return CachedSkillThreat; }
+
   // 무기 판정(ANS_HitTrace) 서브스텝용: 직전 프레임의 칼날 위치
   bool bHitTraceHasLast = false;
   FVector HitTraceLastStart = FVector::ZeroVector;

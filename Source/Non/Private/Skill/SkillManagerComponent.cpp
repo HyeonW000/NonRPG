@@ -537,16 +537,16 @@ bool USkillManagerComponent::CheckSkillUsable(FName SkillId, bool bShowMessage) 
     {
         FGameplayAttribute CostAttr;
         FString CostName = TEXT("자원");
-        if (Row->Cost.CostType == ESkillCostType::SP) { CostAttr = UNonAttributeSet::GetSPAttribute(); CostName = TEXT("SP"); }
-        else if (Row->Cost.CostType == ESkillCostType::MP) { CostAttr = UNonAttributeSet::GetMPAttribute(); CostName = TEXT("MP"); }
-        else if (Row->Cost.CostType == ESkillCostType::HP) { CostAttr = UNonAttributeSet::GetHPAttribute(); CostName = TEXT("HP"); }
+        if (Row->Cost.CostType == ESkillCostType::SP) { CostAttr = UNonAttributeSet::GetSPAttribute(); CostName = TEXT("기력"); }
+        else if (Row->Cost.CostType == ESkillCostType::MP) { CostAttr = UNonAttributeSet::GetMPAttribute(); CostName = TEXT("법력"); }
+        else if (Row->Cost.CostType == ESkillCostType::HP) { CostAttr = UNonAttributeSet::GetHPAttribute(); CostName = TEXT("체력"); }
 
         if (CostAttr.IsValid())
         {
             const float CurrentVal = ASC->GetNumericAttribute(CostAttr);
             if (CurrentVal < CostVal || (Row->Cost.CostType == ESkillCostType::HP && CurrentVal <= 1.0f))
             {
-                if (bShowMessage && GEngine) GEngine->AddOnScreenDebugMessage(-1, 2.5f, FColor::Red, FString::Printf(TEXT("⚠️ %s가 부족합니다! (필요: %.0f)"), *CostName, CostVal));
+                if (bShowMessage && GEngine) GEngine->AddOnScreenDebugMessage(-1, 2.5f, FColor::Red, FString::Printf(TEXT("⚠️ %s이 부족합니다! (필요: %.0f)"), *CostName, CostVal));
                 return false;
             }
         }

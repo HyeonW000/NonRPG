@@ -4,6 +4,9 @@
 #include "Skill/SkillTypes.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Character/NonCharacterBase.h"
+#include "Character/EnemyCharacter.h"
+#include "Combat/NonThreatComponent.h"
+#include "EngineUtils.h"
 #include "Ability/NonAttributeSet.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemBlueprintLibrary.h"
@@ -33,6 +36,35 @@ namespace
     }
 }
 
+
+namespace
+{
+    /** 두 캐릭터 사이를 벽이 가리는지 (캐릭터와 겹침 전용 영역은 무시) */
+    bool IsWallBetween(const AActor* From, const AActor* To)
+    {
+        const UWorld* World = From->GetWorld();
+        FCollisionQueryParams Params(SCENE_QUERY_STAT(TauntWall), false, From);
+        Params.AddIgnoredActor(To);
+        const FVector Start = From->GetActorLocation() + FVector(0.f, 0.f, 60.f);
+        const FVector End = To->GetActorLocation() + FVector(0.f, 0.f, 60.f);
+        for (int32 i = 0; i < 8; ++i)
+        {
+            FHitResult Hit;
+            if (!World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
+            {
+                return false;
+            }
+            const AActor* HitActor = Hit.GetActor();
+            const bool bBelongsToPawn = HitActor && (HitActor->IsA<APawn>() || (HitActor->GetOwner() && HitActor->GetOwner()->IsA<APawn>()));
+            if (!bBelongsToPawn)
+            {
+                return true;
+            }
+            Params.AddIgnoredActor(HitActor); // 다른 캐릭터나 그 무기는 벽이 아님
+        }
+        return false;
+    }
+}
 
 UGA_SkillBase::UGA_SkillBase()
 {
@@ -192,6 +224,7 @@ void UGA_SkillBase::ActivateAbility(
         {
             NonChar->SetLastSkillDamageScale(CurrentDamageScale);
             NonChar->SetLastSkillGroggy(Row->Combat.GroggyAmount); // 보스 그로기 누적량 (타격 1회당)
+            NonChar->SetLastSkillThreat(Row->Combat.ThreatMultiplier); // 어그로 배율
             NonChar->SetLastSkillLevel(CurrentSkillLevel); // [New] 레벨 저장
             NonChar->SetLastSkillStunDuration(CurrentStunDuration); // [New] 스턴 시간 저장
             NonChar->SetLastSkillStatusEffectDuration(CurrentStatusEffectDuration); // [New] 상태이상 시간 저장
@@ -381,6 +414,34 @@ void UGA_SkillBase::ActivateAbility(
     }
 
 
+
+    // ── 도발: 반경 안의 몬스터가 시전자를 노림 (서버, 설계서 6장) ──
+    if (CachedRow->Taunt.bIsTaunt && OwnerActor->HasAuthority())
+    {
+        if (ANonCharacterBase* Taunter = Cast<ANonCharacterBase>(ActorInfo->AvatarActor.Get()))
+        {
+            const float Duration = CachedRow->Taunt.Durations.IsValidIndex(CurrentSkillLevel - 1)
+                ? CachedRow->Taunt.Durations[CurrentSkillLevel - 1] : 5.f;
+            for (TActorIterator<AEnemyCharacter> It(GetWorld()); It; ++It)
+            {
+                AEnemyCharacter* Enemy = *It;
+                if (Enemy->IsDead()
+                    || FVector::Dist2D(Enemy->GetActorLocation(), Taunter->GetActorLocation()) > CachedRow->Taunt.Radius)
+                {
+                    continue;
+                }
+                // 싸우고 있지 않은 몬스터는 벽 너머면 제외 (다른 방의 무리까지 끌어오지 않게)
+                if (!Enemy->GetAggroTarget())
+                {
+                    if (IsWallBetween(Taunter, Enemy))
+                    {
+                        continue;
+                    }
+                }
+                Enemy->OnTaunted(Taunter, Duration);
+            }
+        }
+    }
 
     if (CachedRow->Casting.CastTime > 0.f && CachedRow->Casting.CastingMontage)
     {

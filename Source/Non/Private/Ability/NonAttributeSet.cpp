@@ -5,6 +5,7 @@
 #include "Character/NonCharacterBase.h"
 #include "Character/EnemyCharacter.h"
 #include "Character/BossCharacter.h"
+#include "Combat/NonThreatComponent.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "Core/NonPlayerController.h"
 #include "Skill/SkillManagerComponent.h"
@@ -47,7 +48,6 @@ void UNonAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
     DOREPLIFETIME_CONDITION_NOTIFY(UNonAttributeSet, Level, COND_None, REPNOTIFY_Always);
     DOREPLIFETIME_CONDITION_NOTIFY(UNonAttributeSet, Exp, COND_None, REPNOTIFY_Always);
     DOREPLIFETIME_CONDITION_NOTIFY(UNonAttributeSet, ExpToNextLevel, COND_None, REPNOTIFY_Always);
-    DOREPLIFETIME_CONDITION_NOTIFY(UNonAttributeSet, StatPoint, COND_None, REPNOTIFY_Always);
     DOREPLIFETIME_CONDITION_NOTIFY(UNonAttributeSet, SkillPoint, COND_None, REPNOTIFY_Always);
 }
 
@@ -72,7 +72,6 @@ void UNonAttributeSet::OnRep_SPRegen(const FGameplayAttributeData& OldValue) { G
 void UNonAttributeSet::OnRep_Level(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UNonAttributeSet, Level, OldValue); }
 void UNonAttributeSet::OnRep_Exp(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UNonAttributeSet, Exp, OldValue); }
 void UNonAttributeSet::OnRep_ExpToNextLevel(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UNonAttributeSet, ExpToNextLevel, OldValue); }
-void UNonAttributeSet::OnRep_StatPoint(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UNonAttributeSet, StatPoint, OldValue); }
 void UNonAttributeSet::OnRep_SkillPoint(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UNonAttributeSet, SkillPoint, OldValue); }
 
 
@@ -212,6 +211,12 @@ void UNonAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbac
                 }
 
                 SetHP(NewHP);
+
+                // 어그로: 실제로 줄어든 HP × 스킬 어그로 배율 (설계서 6장)
+                if (TargetEnemy && SourceChar && TargetEnemy->GetThreatComponent())
+                {
+                    TargetEnemy->GetThreatComponent()->AddDamageThreat(SourceChar, OldHP - NewHP, SourceChar->GetLastSkillThreat());
+                }
 
                 // 보스 그로기 누적: 플레이어 타격 1회 (스킬 GroggyAmount + 저스트 회피 반격 보너스)
                 if (TargetBoss && NewHP > 0.f)

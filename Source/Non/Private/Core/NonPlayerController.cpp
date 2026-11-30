@@ -1447,10 +1447,15 @@ bool ANonPlayerController::LoadLocalSpawnData(int32 SlotIndex, FNonSpawnCharacte
   OutData.SavedMapName = Save->SavedMapName;
   OutData.PlayerTransform = Save->PlayerTransform;
 
-  // 방장이 나가 마을로 돌아온 경우: 싸우던 자리가 아니라 시작 지점에서
+  // 시작 지점에서 시작하는 경우 (싸우던 자리로 돌아가지 않음)
   const UNonGameInstance *GI = Cast<UNonGameInstance>(GetGameInstance());
   if (GI && GI->IsReturningToTown()) {
-    OutData.SavedMapName = NAME_None;
+    OutData.SavedMapName = NAME_None;  // 방장이 나가 마을로 돌아옴: 본인이 나간 게 아니므로 벌칙 없음
+  } else if (Save->bWasDead) {
+    OutData.SavedMapName = NAME_None;  // 죽은 채 나감: "부활 지점에서 부활"을 고른 것과 같게
+    OutData.bWasDead = true;
+  } else if (Save->bWasInCombat) {
+    OutData.SavedMapName = NAME_None;  // 전투 중에 나감: 벌칙 없이 위치만
   }
   return true;
 }
@@ -1565,12 +1570,25 @@ void ANonPlayerController::CheckSaveApplied() {
     SaveSys->KeepRecoveryCopy();
   }
   RestoreLocalQuickSlots();
+
+  // 저장을 시작하면 세이브의 기록이 지금 상태로 바뀌므로, 안내에 쓸 값을 먼저 읽어 둔다
+  if (const UNonSaveGame *EntrySave = SaveSys->LoadCharacterSave()) {
+    bLeftWhileDead = EntrySave->bWasDead;
+    bLeftInCombat = EntrySave->bWasInCombat;
+  }
   SaveSys->SetSaveReady(true);
+  SaveSys->RequestSaveSoon(0.f);  // 벌칙이 적용된 상태를 바로 저장
 
   UNonGameInstance *GI = Cast<UNonGameInstance>(GetGameInstance());
   if (GI && GI->ConsumeReturnedToTown()) {
     Client_AddSystemMessage(TEXT("방과의 연결이 끊겨 마을로 돌아왔습니다."));
+  } else if (bLeftWhileDead) {
+    Client_AddSystemMessage(TEXT("쓰러진 채 나가서 부활 지점에서 다시 시작합니다."));
+  } else if (bLeftInCombat) {
+    Client_AddSystemMessage(TEXT("전투 중에 나가서 시작 지점에서 다시 시작합니다."));
   }
+  bLeftWhileDead = false;
+  bLeftInCombat = false;
 }
 
 void ANonPlayerController::ClientRequestSave_Implementation() {

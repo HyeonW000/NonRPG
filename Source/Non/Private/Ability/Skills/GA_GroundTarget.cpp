@@ -109,6 +109,7 @@ void UGA_GroundTarget::ActivateAbility(
           Cast<ANonCharacterBase>(ActorInfo->AvatarActor.Get())) {
     NC->SetLastSkillDamageScale(CurrentDamageScale);
     NC->SetLastSkillGroggy(CachedRow->Combat.GroggyAmount);
+    NC->SetLastSkillThreat(CachedRow->Combat.ThreatMultiplier);
     NC->SetLastSkillLevel(CurrentSkillLevel);
     NC->SetLastSkillStunDuration(StunDuration);
     NC->SetLastSkillSpawnClass(CachedRow->Casting.ProjectileClass);

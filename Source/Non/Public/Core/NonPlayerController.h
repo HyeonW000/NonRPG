@@ -45,6 +45,10 @@ struct FNonSpawnCharacterData {
   UPROPERTY(BlueprintReadOnly)
   float CurrentMP = 0.f;
 
+  /** 죽은 채 나갔음: HP·MP 가득 + 부활 벌칙 (위치는 시작 지점) */
+  UPROPERTY(BlueprintReadOnly)
+  bool bWasDead = false;
+
   UPROPERTY(BlueprintReadOnly)
   int32 Gold = 0;
 
@@ -333,6 +337,10 @@ private:
   void CheckSaveApplied();
   FTimerHandle SaveAppliedTimer;
   int32 SaveAppliedChecks = 0;
+
+  // 지난번에 죽은 채 / 전투 중에 나갔는지 (입장 안내용)
+  bool bLeftWhileDead = false;
+  bool bLeftInCombat = false;
 
 public:
 

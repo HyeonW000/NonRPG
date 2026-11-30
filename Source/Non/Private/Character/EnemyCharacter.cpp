@@ -1,4 +1,5 @@
 #include "Character/EnemyCharacter.h"
+#include "Combat/NonThreatComponent.h"
 #include "Core/NonGameplayTags.h"
 #include "Net/UnrealNetwork.h"
 #include "GameFramework/GameStateBase.h" // [Fix] Required for DOREPLIFETIME
@@ -83,6 +84,8 @@ AEnemyCharacter::AEnemyCharacter()
     }
 
     AttributeSet = CreateDefaultSubobject<UNonAttributeSet>(TEXT("AttributeSet"));
+
+    ThreatComponent = CreateDefaultSubobject<UNonThreatComponent>(TEXT("ThreatComponent"));
 
     // HP Bar
     HPBarWidget = CreateDefaultSubobject<UWidgetComponent>(TEXT("HPBar"));
@@ -790,6 +793,7 @@ void AEnemyCharacter::StartDeathSequence()
 
     // 사망 시 추적 대상 해제 (클라이언트 HP바/타겟 HUD 정리)
     SetAggroTarget(nullptr);
+    ThreatComponent->ClearThreat();
 
     // 경계 타이머 및 상태 즉시 해제
     if (AlertTimerHandle.IsValid())
@@ -1561,6 +1565,28 @@ bool AEnemyCharacter::IsTargetingLocalPlayer() const
     return TargetPawn && TargetPawn->IsLocallyControlled();
 }
 
+void AEnemyCharacter::OnTaunted(ANonCharacterBase* Taunter, float Duration)
+{
+    if (!HasAuthority() || IsDead() || !Taunter)
+    {
+        return;
+    }
+    ThreatComponent->ApplyTaunt(Taunter, Duration);
+    UpdateCombatActionTime();
+
+    // 맞아야 싸우는 몬스터: 맞은 것과 같게
+    if (AggroStyle == EAggroStyle::Reactive)
+    {
+        MarkAggroByHit(Taunter);
+    }
+    // 경계 중이면 바로 전투로
+    if (bIsAlerting)
+    {
+        GetWorldTimerManager().ClearTimer(AlertTimerHandle);
+        FinishAlertReaction();
+    }
+}
+
 void AEnemyCharacter::SetAggro(bool bNewAggro)
 {
     if (bAggro == bNewAggro)
@@ -2292,6 +2318,19 @@ void AEnemyCharacter::BindASCDelegates()
         {
             AbilitySystemComponent->RegisterGameplayTagEvent(StunTag, EGameplayTagEventType::NewOrRemoved).RemoveAll(this);
         }
+
+        // 보스는 기절 효과를 받지 않음 (설계서 5장: CC 대신 그로기 게이지). 근접·투사체·장판 어디서 걸어도 여기서 막힘
+        AbilitySystemComponent->GameplayEffectApplicationQueries.Add(FGameplayEffectApplicationQuery::CreateWeakLambda(this,
+            [this](const FActiveGameplayEffectsContainer&, const FGameplayEffectSpec& Spec)
+            {
+                if (!IsBoss())
+                {
+                    return true;
+                }
+                FGameplayTagContainer GrantedTags;
+                Spec.GetAllGrantedTags(GrantedTags);
+                return !GrantedTags.HasTag(NonTags::State_Stunned.GetTag());
+            }));
     }
 }
 
