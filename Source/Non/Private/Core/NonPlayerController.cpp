@@ -1,4 +1,5 @@
 ﻿#include "Core/NonPlayerController.h"
+#include "UI/UIViewportUtils.h"
 #include "Core/NonGameplayTags.h"
 #include "Character/NonDeathComponent.h"
 #include "Core/NonGameMode.h"       // [New]
@@ -351,11 +352,7 @@ void ANonPlayerController::PlayerTick(float DeltaTime) {
 
   if (FSlateApplication::IsInitialized() &&
       FSlateApplication::Get().IsDragDropping()) {
-    FInputModeGameAndUI Mode;
-    Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-    Mode.SetHideCursorDuringCapture(false);
-    Mode.SetWidgetToFocus(nullptr);
-    SetInputMode(Mode);
+    UIViewportUtils::SetGameAndUIInput(this);
 
     if (TSharedPtr<SViewport> VP = GetGameViewportSViewport(GetWorld())) {
       const uint32 UserIdx = FSlateApplication::Get().GetUserIndexForKeyboard();
@@ -561,6 +558,21 @@ bool ANonPlayerController::IsActionInputBlocked() const {
     }
   }
   return false;
+}
+
+bool ANonPlayerController::IsCombatInputBlocked() const {
+  if (IsActionInputBlocked()) {
+    return true;
+  }
+  const ANonCharacterBase *Char = Cast<ANonCharacterBase>(GetPawn());
+  if (!Char) {
+    return false;
+  }
+  if (Char->bIsDialogueCameraActive) {
+    return true;
+  }
+  const UNonUIManagerComponent *UIMan = Char->FindComponentByClass<UNonUIManagerComponent>();
+  return UIMan && (UIMan->IsDialogueActive() || UIMan->IsMerchantShopOpen());
 }
 
 void ANonPlayerController::ProcessAutoRun() {
@@ -790,7 +802,7 @@ bool ANonPlayerController::Server_Interact_Validate(AActor* TargetActor) {
 }
 
 void ANonPlayerController::OnAttack(const FInputActionValue &Value) {
-  if (IsActionInputBlocked()) {
+  if (IsCombatInputBlocked()) {
     return;
   }
   // ── [전투 액션 시 자동 달리기 즉시 해제] ──
@@ -807,6 +819,8 @@ void ANonPlayerController::OnAttack(const FInputActionValue &Value) {
       }
     }
 
+    UE_LOG(LogTemp, Log, TEXT("[UIClick] 커서 보임, UI 위=%d -> %s"), bOverUI ? 1 : 0,
+           bOverUI ? TEXT("무시") : TEXT("커서 숨김"));
     if (!bOverUI) {
       // [New Fix] 마우스 클릭(Pressed) 처리 도중에 즉각 SetInputMode를 하면 Slate 입력 이벤트 스트림이 꼬여서 
       // 화면 회전이 먹통이 되는 고질적 문제를 해결하기 위해, 클릭이 완결된 다음 프레임(0.02초 뒤)에 비동기로 안전하게 인풋을 복구합니다.
@@ -814,19 +828,7 @@ void ANonPlayerController::OnAttack(const FInputActionValue &Value) {
         FTimerHandle TempHandle;
         TWeakObjectPtr<ANonPlayerController> WeakThis(this);
         World->GetTimerManager().SetTimer(TempHandle, [WeakThis]() {
-          if (WeakThis.IsValid()) {
-            WeakThis->SetShowMouseCursor(false);
-            FInputModeGameOnly GameOnly;
-            WeakThis->SetInputMode(GameOnly);
-            WeakThis->bEnableClickEvents = false;
-            WeakThis->bEnableMouseOverEvents = false;
-
-            if (UWorld* InnerWorld = WeakThis->GetWorld()) {
-              if (UGameViewportClient* ViewportClient = InnerWorld->GetGameViewport()) {
-                ViewportClient->SetMouseCaptureMode(EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown);
-              }
-            }
-          }
+          UIViewportUtils::SetGameOnlyInput(WeakThis.Get());
         }, 0.02f, false);
       }
     }
@@ -834,6 +836,12 @@ void ANonPlayerController::OnAttack(const FInputActionValue &Value) {
   }
 
   if (CachedChar) {
+    if (const UNonUIManagerComponent *UIMan =
+            CachedChar->FindComponentByClass<UNonUIManagerComponent>()) {
+      if (UIMan->IsAnyWindowOpen()) {
+        UE_LOG(LogTemp, Log, TEXT("[UIClick] 창이 열린 채 커서 없음 -> 공격"));
+      }
+    }
     CachedChar->HandleAttackInput(Value);
 
     // [New Fix] 평상시(UI가 없는 일반 필드 전투) 공격 클릭 시에도 마우스 포커스가 미세하게 유실되어 시점이 굳어버리는 고질적 문제를 방지하기 위해,
@@ -842,17 +850,11 @@ void ANonPlayerController::OnAttack(const FInputActionValue &Value) {
       FTimerHandle TempHandle;
       TWeakObjectPtr<ANonPlayerController> WeakThis(this);
       World->GetTimerManager().SetTimer(TempHandle, [WeakThis]() {
-        if (WeakThis.IsValid()) {
-          WeakThis->SetShowMouseCursor(false);
-          FInputModeGameOnly GameOnly;
-          WeakThis->SetInputMode(GameOnly);
-          WeakThis->bEnableClickEvents = false;
-          WeakThis->bEnableMouseOverEvents = false;
+        // 그사이 창이 열려 커서가 나왔으면 건드리지 않는다
+        if (WeakThis.IsValid() && !WeakThis->bShowMouseCursor) {
+          UIViewportUtils::SetGameOnlyInput(WeakThis.Get());
 
           if (UWorld* InnerWorld = WeakThis->GetWorld()) {
-            if (UGameViewportClient* ViewportClient = InnerWorld->GetGameViewport()) {
-              ViewportClient->SetMouseCaptureMode(EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown);
-            }
             if (TSharedPtr<SViewport> VP = WeakThis->GetGameViewportSViewport(InnerWorld)) {
               const uint32 UserIdx = FSlateApplication::Get().GetUserIndexForKeyboard();
               FSlateApplication::Get().SetUserFocus(UserIdx, StaticCastSharedPtr<SWidget>(VP), EFocusCause::SetDirectly);
@@ -866,7 +868,7 @@ void ANonPlayerController::OnAttack(const FInputActionValue &Value) {
 }
 
 void ANonPlayerController::OnToggleArmed(const FInputActionValue & /*Value*/) {
-  if (IsActionInputBlocked()) {
+  if (IsCombatInputBlocked()) {
     return;
   }
   if (!CachedChar)
@@ -924,39 +926,17 @@ void ANonPlayerController::OnToggleSkillWindow() {
 void ANonPlayerController::ToggleCursorLook() {
   if (bShowMouseCursor) {
     bCursorFree = false;
-    SetShowMouseCursor(false);
-    FInputModeGameOnly GameOnly;
-    SetInputMode(GameOnly);
-    bEnableClickEvents = false;
-    bEnableMouseOverEvents = false;
-
-    // [New] 마우스 커서 해제 단축키로 커서가 사라질 때 마우스 캡처 방식을 기본값으로 복구
-    if (UWorld* World = GetWorld()) {
-      if (UGameViewportClient* ViewportClient = World->GetGameViewport()) {
-        ViewportClient->SetMouseCaptureMode(EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown);
-      }
-    }
+    UIViewportUtils::SetGameOnlyInput(this);
     return;
   }
 
   bCursorFree = true;
   SetShowMouseCursor(true);
 
-  FInputModeGameAndUI GameAndUI;
-  GameAndUI.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-  GameAndUI.SetHideCursorDuringCapture(false);
-  GameAndUI.SetWidgetToFocus(nullptr);
-  SetInputMode(GameAndUI);
+  UIViewportUtils::SetGameAndUIInput(this);
 
   bEnableClickEvents = true;
   bEnableMouseOverEvents = true;
-
-  // [New] 단축키를 눌러 마우스 커서가 나온 상태에서는 월드 클릭 시 커서가 사라지지 않도록 방지
-  if (UWorld* World = GetWorld()) {
-    if (UGameViewportClient* ViewportClient = World->GetGameViewport()) {
-      ViewportClient->SetMouseCaptureMode(EMouseCaptureMode::NoCapture);
-    }
-  }
 }
 
 
@@ -973,7 +953,7 @@ void ANonPlayerController::OnToggleCharacterWindow() {
 
 void ANonPlayerController::OnGuardPressed(
     const FInputActionInstance & /*Instance*/) {
-  if (IsActionInputBlocked()) {
+  if (IsCombatInputBlocked()) {
     return;
   }
   // ── [가드 시 자동 달리기 즉시 해제] ──
@@ -983,6 +963,11 @@ void ANonPlayerController::OnGuardPressed(
 
   if (!CachedChar)
     return;
+
+  // 커서가 나와 있으면 오른쪽 클릭은 가드로 보지 않는다
+  if (bShowMouseCursor) {
+    return;
+  }
 
   UAbilitySystemComponent *ASC = nullptr;
   if (IAbilitySystemInterface *ASI =
@@ -1044,7 +1029,7 @@ void ANonPlayerController::OnGuardReleased(
 }
 
 void ANonPlayerController::HandleQuickSlot(int32 OneBased) {
-  if (IsActionInputBlocked()) {
+  if (IsCombatInputBlocked()) {
     return;
   }
   int32 ZeroBased = -1;
@@ -1069,7 +1054,7 @@ void ANonPlayerController::HandleQuickSlot(int32 OneBased) {
 }
 
 void ANonPlayerController::OnDodge(const FInputActionValue &Value) {
-  if (IsActionInputBlocked()) {
+  if (IsCombatInputBlocked()) {
     return;
   }
   if (!CachedChar)
@@ -1435,7 +1420,7 @@ bool ANonPlayerController::LoadLocalSpawnData(int32 SlotIndex, FNonSpawnCharacte
   OutData.CurrentHP = Save->CurrentHP;
   OutData.CurrentMP = Save->CurrentMP;
   OutData.Gold = Save->Gold;
-  OutData.SkillPoints = Save->SkillPoints;
+  OutData.BonusSkillPoints = Save->BonusSkillPoints;
   for (const TPair<FName, int32> &Pair : Save->SkillLevels) {
     FSkillLevelSaveEntry Entry;
     Entry.SkillId = Pair.Key;

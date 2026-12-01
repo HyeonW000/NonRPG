@@ -68,6 +68,14 @@ namespace NonTags
 	UE_DEFINE_GAMEPLAY_TAG(State_Jump, "State.Jump");
 	UE_DEFINE_GAMEPLAY_TAG(State_Knockdown, "State.Knockdown");
 	UE_DEFINE_GAMEPLAY_TAG(State_Rage, "State.Rage");
+	UE_DEFINE_GAMEPLAY_TAG(State_Buff_IronStance, "State.Buff.IronStance");
+	UE_DEFINE_GAMEPLAY_TAG(State_Buff_GiantShield, "State.Buff.GiantShield");
+	UE_DEFINE_GAMEPLAY_TAG(State_Buff_Bastion, "State.Buff.Bastion");
+	UE_DEFINE_GAMEPLAY_TAG(State_Buff_LastStand, "State.Buff.LastStand");
+	UE_DEFINE_GAMEPLAY_TAG(State_Buff_LastStandAlly, "State.Buff.LastStandAlly");
+	UE_DEFINE_GAMEPLAY_TAG(State_Armed_Sword, "State.Armed.Sword");
+	UE_DEFINE_GAMEPLAY_TAG(State_Armed_Shield, "State.Armed.Shield");
+	UE_DEFINE_GAMEPLAY_TAG(Effect_Hit_Knockback, "Effect.Hit.Knockback");
 	UE_DEFINE_GAMEPLAY_TAG(State_Skill, "State.Skill");
 	UE_DEFINE_GAMEPLAY_TAG(State_Stunned, "State.Stunned");
 	UE_DEFINE_GAMEPLAY_TAG(State_ToggleWeapon_Root, "State.ToggleWeapon.Root");

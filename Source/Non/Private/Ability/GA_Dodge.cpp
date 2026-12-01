@@ -50,6 +50,13 @@ void UGA_Dodge::ActivateAbility(
     if (ANonCharacterBase* NonChar = Cast<ANonCharacterBase>(Char))
     {
         NonChar->SetForceFullBody(true);
+
+        // 거대 수호의 방패 중에 회피하면 방패를 거둠
+        if (NonChar->HasAuthority() && ActorInfo->AbilitySystemComponent.IsValid())
+        {
+            ActorInfo->AbilitySystemComponent->RemoveActiveEffectsWithGrantedTags(
+                FGameplayTagContainer(NonTags::State_Buff_GiantShield.GetTag()));
+        }
     }
 
     /* ===== 2) 방향 결정 (RPC 동기화 값 사용) ===== */

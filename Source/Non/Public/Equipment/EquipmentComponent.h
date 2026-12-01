@@ -86,6 +86,11 @@ public:
   UFUNCTION(BlueprintPure, Category = "Equip")
   bool IsTwoHandedLike(const UInventoryItem *Item) const; // GreatSword + Staff
 
+  // 전투 중 주무기 잠금 (NON-DIS-14): 같은 종류의 무기로만 바꿀 수 있고 빼는 것도 안 됨. NewMain = 새 주무기 (빼기는 nullptr)
+  bool IsMainWeaponLocked(const UInventoryItem *NewMain) const;
+  // 잠겨서 못 바꿨다고 본인에게 알림 (서버)
+  void NotifyMainWeaponLocked() const;
+
   // 인벤토리에서 SlotIndex 아이템을 꺼내 장비 슬롯에 장착 (OptionalTarget이
   // None이면 아이템의 Row.EquipSlot 사용)
   UFUNCTION(BlueprintCallable, Category = "Equipment")

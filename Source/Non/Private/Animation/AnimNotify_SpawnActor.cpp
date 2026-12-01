@@ -143,6 +143,12 @@ void UAnimNotify_SpawnActor::Notify(USkeletalMeshComponent* MeshComp, UAnimSeque
                     AOE->Damage = BaseDamageOverride;
                 }
 
+                // 보스 패턴별 피해 배율 (보스 데이터의 DamageScale)
+                if (const AEnemyCharacter* EnemyOwner = Cast<AEnemyCharacter>(Owner))
+                {
+                    AOE->Damage *= EnemyOwner->CurrentSkillDamageScale;
+                }
+
                 // [New] HitReactionTag 오버라이드
                 if (bOverrideHitReactionTag)
                 {

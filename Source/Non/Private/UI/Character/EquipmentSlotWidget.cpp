@@ -547,11 +547,7 @@ FReply UEquipmentSlotWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InG
          // 1. Input Mode Ensure
         if (APlayerController* PC = GetOwningPlayer())
         {
-            FInputModeGameAndUI Mode;
-            Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-            Mode.SetHideCursorDuringCapture(false);
-            Mode.SetWidgetToFocus(nullptr);
-            PC->SetInputMode(Mode);
+            UIViewportUtils::SetGameAndUIInput(PC);
         }
 
         // 2. Detect Drag

@@ -545,6 +545,7 @@ void AEnemyCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
     DOREPLIFETIME(AEnemyCharacter, EnemyDisplayName);
     DOREPLIFETIME(AEnemyCharacter, EnemyRowName);
     DOREPLIFETIME(AEnemyCharacter, AggroTarget);
+    DOREPLIFETIME(AEnemyCharacter, bAttackDownShown);
     DOREPLIFETIME(AEnemyCharacter, DeathServerTime);
 }
 
@@ -1187,6 +1188,39 @@ void AEnemyCharacter::ApplyDamage(float Amount, AActor* DamageInstigator)
     ApplyDamageAt(Amount, DamageInstigator, GetActorLocation());
 }
 
+void AEnemyCharacter::ApplyAttackDown(float Ratio, float Duration)
+{
+    const UWorld* World = GetWorld();
+    if (!HasAuthority() || !World || Ratio <= 0.f || Duration <= 0.f) return;
+
+    const float Now = World->GetTimeSeconds();
+    if (Now < AttackDownUntil && Ratio < AttackDownRatio) return;
+    AttackDownRatio = FMath::Clamp(Ratio, 0.f, 0.9f);
+    AttackDownUntil = Now + Duration;
+
+    bAttackDownShown = true;
+    OnRep_AttackDownShown();
+    GetWorldTimerManager().SetTimer(AttackDownTimerHandle, FTimerDelegate::CreateWeakLambda(this, [this]()
+    {
+        bAttackDownShown = false;
+        OnRep_AttackDownShown();
+    }), Duration, false);
+}
+
+void AEnemyCharacter::OnRep_AttackDownShown()
+{
+    if (UEnemyHPBarWidget* W = HPBarWidget ? Cast<UEnemyHPBarWidget>(HPBarWidget->GetUserWidgetObject()) : nullptr)
+    {
+        W->SetWeakened(bAttackDownShown);
+    }
+}
+
+float AEnemyCharacter::GetOutgoingDamageScale() const
+{
+    const UWorld* World = GetWorld();
+    return (World && World->GetTimeSeconds() < AttackDownUntil) ? 1.f - AttackDownRatio : 1.f;
+}
+
 // [Updated] for Hit Reaction Tag
 void AEnemyCharacter::ApplyDamageAt(float Amount, AActor* DamageInstigator, const FVector& WorldLocation, bool bIsCritical, FGameplayTag ReactionTag)
 {
@@ -1243,6 +1277,12 @@ void AEnemyCharacter::ApplyDamageAt(float Amount, AActor* DamageInstigator, cons
                 LastDamageInstigator = PlayerFromPawn;
             }
         }
+    }
+
+    // 무력화: 이 스킬에 맞으면 공격력 감소 (보스 포함)
+    if (const ANonCharacterBase* Attacker = Cast<ANonCharacterBase>(DamageInstigator))
+    {
+        ApplyAttackDown(Attacker->GetLastSkillAttackDownRatio(), Attacker->GetLastSkillAttackDownDuration());
     }
 
     // ── 실제 HP 감소 (데미지가 0.1 초과일 때만 GAS GE_Damage 처리)
@@ -1930,7 +1970,7 @@ void AEnemyCharacter::OnAttackHitBegin(UPrimitiveComponent* Overlapped, AActor* 
         // 3) 데미지 계산: 적 스탯 → 원 데미지 → 플레이어 방어/마저 반영
         const float RawDamage = UNonDamageHelpers::ComputeDamageFromAttributes(
             this,               // 공격자: 적
-            AttackPowerScale,   // 스킬 계수 (BP에서 튜닝)
+            AttackPowerScale * CurrentSkillDamageScale,   // 스킬 계수 (BP에서 튜닝) x 패턴 배율
             AttackDamageType);  // 물리/마법
 
         if (RawDamage > 0.f)

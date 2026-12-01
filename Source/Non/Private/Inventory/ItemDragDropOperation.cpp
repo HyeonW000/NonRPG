@@ -1,4 +1,5 @@
 #include "Inventory/ItemDragDropOperation.h"
+#include "UI/UIViewportUtils.h"
 #include "Engine/GameViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SViewport.h"
@@ -23,11 +24,7 @@ void UItemDragDropOperation::KeepGameFocus(UObject* WorldContext)
 
     if (APlayerController* PC = World->GetFirstPlayerController())
     {
-        FInputModeGameAndUI Mode;
-        Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-        Mode.SetHideCursorDuringCapture(false);
-        Mode.SetWidgetToFocus(nullptr);
-        PC->SetInputMode(Mode);
+        UIViewportUtils::SetGameAndUIInput(PC);
     }
 
     if (TSharedPtr<SViewport> VP = GetGameViewportSViewport(World))

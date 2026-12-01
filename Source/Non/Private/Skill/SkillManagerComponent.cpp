@@ -7,8 +7,16 @@
 #include "Ability/GE_SkillEffects.h"
 #include "Ability/NonAttributeSet.h"
 #include "Character/NonCharacterBase.h"
+#include "Equipment/EquipmentComponent.h"
+#include "Inventory/InventoryItem.h"
 #include "Core/NonUIManagerComponent.h"
 #include "UI/InGameHUD.h"
+
+namespace
+{
+    // 대검 트리의 기본 특성 (포인트 없이 1레벨)
+    const FName RageTraitId(TEXT("Ber_P_Rage"));
+}
 
 void USkillManagerComponent::BeginPlay()
 {
@@ -56,6 +64,7 @@ void FSkillLevelContainer::BroadcastAll()
     {
         Owner->OnSkillLevelChanged.Broadcast(E.SkillId, E.Level);
     }
+    Owner->OnSkillPointsChanged.Broadcast(Owner->GetSkillPoints()); // 포인트는 찍은 레벨로 계산하므로 함께 바뀜
 }
 
 // ===== USkillManagerComponent =====
@@ -71,7 +80,7 @@ void USkillManagerComponent::GetLifetimeReplicatedProps(
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
     DOREPLIFETIME(USkillManagerComponent, JobClass);
-    DOREPLIFETIME(USkillManagerComponent, SkillPoints);
+    DOREPLIFETIME(USkillManagerComponent, BonusSkillPoints);
     DOREPLIFETIME(USkillManagerComponent, SkillLevels);
     DOREPLIFETIME(USkillManagerComponent, bIsRageActive);
     DOREPLIFETIME_CONDITION(USkillManagerComponent, SkillSpecEntries, COND_OwnerOnly);
@@ -114,12 +123,144 @@ void USkillManagerComponent::OnRep_JobClass()
     {
     }
 
+    // 이전 무기 버프 아이콘 정리 (내 화면)
+    if (LastSeenTree != JobClass)
+    {
+        const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+        USkillDataAsset* const* OldData = DefaultDataAssets.Find(LastSeenTree);
+        if (OwnerPawn && OwnerPawn->IsLocallyControlled() && OldData && *OldData)
+        {
+            if (UNonUIManagerComponent* UIMgr = GetOwner()->FindComponentByClass<UNonUIManagerComponent>())
+            {
+                if (UInGameHUD* HUD = UIMgr->GetInGameHUD())
+                {
+                    for (const FSkillRow& Row : (*OldData)->SkillList)
+                    {
+                        if (Row.Buff.bHasBuff)
+                        {
+                            HUD->RemoveBuff(Row.Id);
+                        }
+                    }
+                }
+            }
+        }
+        LastSeenTree = JobClass;
+    }
+
     OnJobChanged.Broadcast(JobClass);
+    OnSkillPointsChanged.Broadcast(GetSkillPoints());
 }
 
-void USkillManagerComponent::OnRep_SkillPoints()
+void USkillManagerComponent::OnRep_BonusSkillPoints()
 {
-    OnSkillPointsChanged.Broadcast(SkillPoints);
+    OnSkillPointsChanged.Broadcast(GetSkillPoints());
+}
+
+void USkillManagerComponent::OnCharacterLevelChanged(const FOnAttributeChangeData& Data)
+{
+    OnSkillPointsChanged.Broadcast(GetSkillPoints());
+}
+
+int32 USkillManagerComponent::GetCharacterLevel() const
+{
+    if (const ANonCharacterBase* Char = Cast<ANonCharacterBase>(GetOwner()))
+    {
+        if (const UNonAttributeSet* AS = Char->GetAttributeSet())
+        {
+            return FMath::Max(1, FMath::RoundToInt(AS->GetLevel()));
+        }
+    }
+    return 1;
+}
+
+const FSkillRow* USkillManagerComponent::FindSkillRow(FName SkillId) const
+{
+    if (SkillId.IsNone())
+    {
+        return nullptr;
+    }
+    if (DataAsset)
+    {
+        if (const FSkillRow* Row = DataAsset->Skills.Find(SkillId))
+        {
+            return Row;
+        }
+    }
+    for (const TPair<EJobClass, USkillDataAsset*>& Pair : DefaultDataAssets)
+    {
+        if (Pair.Value && Pair.Value != DataAsset)
+        {
+            if (const FSkillRow* Row = Pair.Value->Skills.Find(SkillId))
+            {
+                return Row;
+            }
+        }
+    }
+    return nullptr;
+}
+
+bool USkillManagerComponent::HasTreeData(EJobClass Tree) const
+{
+    USkillDataAsset* const* Found = DefaultDataAssets.Find(Tree);
+    return Found && *Found && (*Found)->Skills.Num() > 0;
+}
+
+int32 USkillManagerComponent::GetSpentPoints(EJobClass Tree) const
+{
+    int32 Spent = 0;
+    for (const FSkillLevelEntry& E : SkillLevels.Items)
+    {
+        const FSkillRow* Row = FindSkillRow(E.SkillId);
+        if (Row && Row->AllowedClass == Tree)
+        {
+            Spent += (E.SkillId == RageTraitId) ? FMath::Max(0, E.Level - 1) : E.Level;
+        }
+    }
+    return Spent;
+}
+
+int32 USkillManagerComponent::GetSkillPointsForTree(EJobClass Tree) const
+{
+    return FMath::Max(0, GetTotalSkillPointsForLevel(GetCharacterLevel()) + BonusSkillPoints - GetSpentPoints(Tree));
+}
+
+EJobClass USkillManagerComponent::GetTreeForWeaponType(EWeaponType Type)
+{
+    switch (Type)
+    {
+    case EWeaponType::Sword:
+    case EWeaponType::SwordShield: return EJobClass::Defender;
+    case EWeaponType::GreatSword:  return EJobClass::Berserker;
+    case EWeaponType::Staff:       return EJobClass::Cleric; // 석장. 부적(Talisman)이 생기면 Sorcerer
+    default:                       return EJobClass::None;
+    }
+}
+
+FText USkillManagerComponent::GetTreeDisplayName(EJobClass Tree)
+{
+    switch (Tree)
+    {
+    case EJobClass::Defender:  return NSLOCTEXT("SkillTree", "Shield", "방패");
+    case EJobClass::Berserker: return NSLOCTEXT("SkillTree", "GreatSword", "대검");
+    case EJobClass::Cleric:    return NSLOCTEXT("SkillTree", "Staff", "석장");
+    case EJobClass::Sorcerer:  return NSLOCTEXT("SkillTree", "Talisman", "부적");
+    default:                   return FText::GetEmpty();
+    }
+}
+
+void USkillManagerComponent::UpdateTreeFromEquipment()
+{
+    if (!GetOwner() || !GetOwner()->HasAuthority())
+    {
+        return;
+    }
+    const UEquipmentComponent* Equip = GetOwner()->FindComponentByClass<UEquipmentComponent>();
+    const UInventoryItem* Main = Equip ? Equip->GetEquippedItemBySlot(EEquipmentSlot::WeaponMain) : nullptr;
+    const EJobClass Tree = Main ? GetTreeForWeaponType(Main->CachedRow.WeaponType) : EJobClass::None;
+    if (Tree != EJobClass::None)
+    {
+        SetJobClass(Tree);
+    }
 }
 
 void USkillManagerComponent::SetJobClass(EJobClass InJob)
@@ -128,7 +269,45 @@ void USkillManagerComponent::SetJobClass(EJobClass InJob)
            *GetNameSafe(GetOwner()), (int32)JobClass, (int32)InJob, GetOwner() ? (int32)GetOwner()->GetNetMode() : -1);
     if (JobClass != InJob)
     {
+        const bool bAuthority = GetOwner() && GetOwner()->HasAuthority();
+        if (bAuthority)
+        {
+            // 이전 무기 전용 상태 정리 (분노와 그 버프, 연계 대기)
+            if (JobClass == EJobClass::Berserker)
+            {
+                DeactivateRageState();
+                CurrentRageHitCount = 0;
+            }
+            ForceClearAllCombos();
+
+            // 내가 건 이전 무기의 버프 해제 (철벽 자세 등)
+            if (ASC)
+            {
+                if (USkillDataAsset* const* OldData = DefaultDataAssets.Find(JobClass))
+                {
+                    if (*OldData)
+                    {
+                        for (const FSkillRow& Row : (*OldData)->SkillList)
+                        {
+                            if (Row.Buff.bHasBuff && Row.Buff.BuffEffect)
+                            {
+                                ASC->RemoveActiveGameplayEffectBySourceEffect(Row.Buff.BuffEffect, ASC);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         JobClass = InJob;
+
+        if (bAuthority)
+        {
+            if (ANonCharacterBase* Char = Cast<ANonCharacterBase>(GetOwner()))
+            {
+                Char->DefaultJobClass = InJob; // 파티 아이콘 등에 쓰는 값 (복제)
+            }
+        }
 
         // Job 바뀔 때, DataAsset도 기본 매핑 있으면 같이 교체
         if (USkillDataAsset* const* Found = DefaultDataAssets.Find(JobClass))
@@ -136,6 +315,11 @@ void USkillManagerComponent::SetJobClass(EJobClass InJob)
             DataAsset = *Found;
         }
         
+        if (bAuthority)
+        {
+            RefreshPassives();
+        }
+
         // 서버에서도 델리게이트 발동 (Local Server UI 등)
         OnRep_JobClass();
     }
@@ -168,10 +352,18 @@ void USkillManagerComponent::Init(EJobClass InClass, USkillDataAsset* InData, UA
         }
     }
 
-    // 🔥 [Berserker Class Trait] 버서커 직업일 때 기본 고정 특성 '분노'(Ber_P_Rage) 레벨 1 자동 부여!
-    if (JobClass == EJobClass::Berserker)
+    // 대검 트리의 기본 특성 '분노'(Ber_P_Rage)는 누구나 1레벨 (대검을 들었을 때만 작동)
+    if (GetOwner() && GetOwner()->HasAuthority())
     {
-        SkillLevels.SetLevel(FName("Ber_P_Rage"), 1);
+        SkillLevels.SetLevel(RageTraitId, FMath::Max(1, SkillLevels.GetLevel(RageTraitId)));
+    }
+
+    // 레벨이 바뀌면 받은 포인트가 바뀜
+    if (ASC && !bLevelDelegateBound)
+    {
+        bLevelDelegateBound = true;
+        ASC->GetGameplayAttributeValueChangeDelegate(UNonAttributeSet::GetLevelAttribute())
+            .AddUObject(this, &USkillManagerComponent::OnCharacterLevelChanged);
     }
 
     // 🌟 [GAS 태그 연동] State.Rage 태그 부여/제거를 실시간 감청하여 HUD 버프창 및 퀵슬롯 동기화
@@ -186,8 +378,46 @@ void USkillManagerComponent::Init(EJobClass InClass, USkillDataAsset* InData, UA
 void USkillManagerComponent::AddSkillPoints(int32 Delta)
 {
     if (!GetOwner() || !GetOwner()->HasAuthority()) return;
-    SkillPoints = FMath::Max(0, SkillPoints + Delta);
-    OnSkillPointsChanged.Broadcast(SkillPoints);
+    RestoreBonusSkillPoints(BonusSkillPoints + Delta);
+}
+
+void USkillManagerComponent::RestoreBonusSkillPoints(int32 InBonus)
+{
+    if (!GetOwner() || !GetOwner()->HasAuthority()) return;
+    BonusSkillPoints = FMath::Clamp(InBonus, 0, MaxBonusSkillPoints);
+    OnSkillPointsChanged.Broadcast(GetSkillPoints());
+}
+
+void USkillManagerComponent::RefreshPassives()
+{
+    if (!ASC || !GetOwner() || !GetOwner()->HasAuthority())
+    {
+        return;
+    }
+    for (TPair<FName, FActiveGameplayEffectHandle>& Pair : ActivePassiveHandles)
+    {
+        if (Pair.Value.IsValid())
+        {
+            ASC->RemoveActiveGameplayEffect(Pair.Value);
+        }
+    }
+    ActivePassiveHandles.Empty();
+
+    for (const FSkillLevelEntry& E : SkillLevels.Items)
+    {
+        const FSkillRow* Row = FindSkillRow(E.SkillId);
+        if (Row && E.Level > 0 && Row->Type == ESkillType::Passive && Row->AllowedClass == JobClass)
+        {
+            ApplyPassive_ApplyOrStack(E.SkillId, *Row, E.Level);
+        }
+    }
+
+    // 최대 체력 패시브가 꺼졌으면 HP를 새 최대치로 자름
+    const float MaxHP = ASC->GetNumericAttribute(UNonAttributeSet::GetMaxHPAttribute());
+    if (MaxHP > 0.f && ASC->GetNumericAttribute(UNonAttributeSet::GetHPAttribute()) > MaxHP)
+    {
+        ASC->SetNumericAttributeBase(UNonAttributeSet::GetHPAttribute(), MaxHP);
+    }
 }
 
 int32 USkillManagerComponent::GetSkillLevel(FName SkillId) const
@@ -203,7 +433,7 @@ bool USkillManagerComponent::IsOnCooldown(FName SkillId, float& OutRemaining) co
     // 1) 쿨타임 태그 (서버가 GameplayEffect로 적용 -> 본인에게 복제). 서버 판정은 이 값을 기준으로 함
     if (ASC && DataAsset)
     {
-        if (const FSkillRow* Row = DataAsset->Skills.Find(SkillId))
+        if (const FSkillRow* Row = FindSkillRow(SkillId))
         {
             const FGameplayTag CdTag = GetSkillCooldownTag(*Row);
             if (CdTag.IsValid() && ASC->HasMatchingGameplayTag(CdTag))
@@ -247,9 +477,11 @@ bool USkillManagerComponent::CanLevelUp(FName SkillId, FString& OutWhy) const
     bool bResult = false;
 
     if (!DataAsset) { OutWhy = TEXT("No DataAsset"); }
-    else if (const FSkillRow* Row = DataAsset->Skills.Find(SkillId))
+    else if (const FSkillRow* Row = FindSkillRow(SkillId))
     {
-        if (Row->AllowedClass != JobClass) { OutWhy = TEXT("Class mismatch"); }
+        // 들고 있지 않은 무기의 트리도 찍을 수 있다. 전투 중에는 찍기 금지
+        const ANonCharacterBase* OwnerChar = Cast<ANonCharacterBase>(GetOwner());
+        if (OwnerChar && OwnerChar->IsInCombat()) { OutWhy = TEXT("전투 중에는 스킬을 찍을 수 없습니다"); }
         else
         {
             // 선행 스킬 체크
@@ -265,7 +497,7 @@ bool USkillManagerComponent::CanLevelUp(FName SkillId, FString& OutWhy) const
 
             const int32 Cur = SkillLevels.GetLevel(SkillId);
             if (Cur >= Row->MaxLevel) { OutWhy = TEXT("Max level"); }
-            else if (SkillPoints <= 0) { OutWhy = TEXT("No Skill Points"); }
+            else if (GetSkillPointsForTree(Row->AllowedClass) <= 0) { OutWhy = TEXT("No Skill Points"); }
             else
             {
                 // 🔒 요구 캐릭터 레벨 검사 (레벨별 요구치 우선)
@@ -338,21 +570,10 @@ void USkillManagerComponent::Server_TryLearnOrLevelUp_Implementation(FName Skill
     FString Why;
     if (!CanLevelUp(SkillId, Why)) return;
 
-    const FSkillRow* Row = DataAsset->Skills.Find(SkillId);
+    const FSkillRow* Row = FindSkillRow(SkillId);
     if (!Row) return;
 
-    // 포인트 차감 (Manager)
-    SkillPoints = FMath::Max(0, SkillPoints - 1);
-
-    // [Fix] GAS AttributeSet도 동기화 (UI 일치 및 저장 호환성 위해)
-    if (ASC)
-    {
-        const FGameplayAttribute SPAttr = UNonAttributeSet::GetSkillPointAttribute();
-        float Current = ASC->GetNumericAttribute(SPAttr);
-        ASC->SetNumericAttributeBase(SPAttr, FMath::Max(0.f, Current - 1.f));
-    }
-
-    // 레벨 증가
+    // 레벨 증가 (남은 포인트는 찍은 레벨로 계산되므로 따로 빼지 않음)
     int32 Cur = SkillLevels.GetLevel(SkillId);
     Cur = FMath::Clamp(Cur + 1, 1, Row->MaxLevel);
     SkillLevels.SetLevel(SkillId, Cur);  // FastArray 수정(자동 Dirty)
@@ -362,7 +583,7 @@ void USkillManagerComponent::Server_TryLearnOrLevelUp_Implementation(FName Skill
     else                                   ApplyPassive_ApplyOrStack(SkillId, *Row, Cur);
 
     // UI용 브로드캐스트
-    OnSkillPointsChanged.Broadcast(SkillPoints);
+    OnSkillPointsChanged.Broadcast(GetSkillPoints());
     OnSkillLevelChanged.Broadcast(SkillId, Cur);
 }
 
@@ -392,7 +613,7 @@ bool USkillManagerComponent::CanActivateSkillNow(FName SkillId) const
         return false;
     }
 
-    const FSkillRow* Row = DataAsset->Skills.Find(SkillId);
+    const FSkillRow* Row = FindSkillRow(SkillId);
     if (!Row || Row->Type != ESkillType::Active)
     {
         return false;
@@ -479,7 +700,7 @@ bool USkillManagerComponent::CheckSkillUsable(FName SkillId, bool bShowMessage) 
         return false;
     }
 
-    const FSkillRow* Row = DataAsset->Skills.Find(SkillId);
+    const FSkillRow* Row = FindSkillRow(SkillId);
     if (!Row || Row->Type != ESkillType::Active)
     {
         return false;
@@ -538,7 +759,7 @@ bool USkillManagerComponent::CheckSkillUsable(FName SkillId, bool bShowMessage) 
         FGameplayAttribute CostAttr;
         FString CostName = TEXT("자원");
         if (Row->Cost.CostType == ESkillCostType::SP) { CostAttr = UNonAttributeSet::GetSPAttribute(); CostName = TEXT("기력"); }
-        else if (Row->Cost.CostType == ESkillCostType::MP) { CostAttr = UNonAttributeSet::GetMPAttribute(); CostName = TEXT("법력"); }
+        else if (Row->Cost.CostType == ESkillCostType::MP) { CostAttr = UNonAttributeSet::GetMPAttribute(); CostName = TEXT("도력"); }
         else if (Row->Cost.CostType == ESkillCostType::HP) { CostAttr = UNonAttributeSet::GetHPAttribute(); CostName = TEXT("체력"); }
 
         if (CostAttr.IsValid())
@@ -560,7 +781,7 @@ bool USkillManagerComponent::IsBlockedByActiveSkill(FName SkillId, const FGamepl
     {
         return false;
     }
-    const FSkillRow* Row = DataAsset->Skills.Find(SkillId);
+    const FSkillRow* Row = FindSkillRow(SkillId);
     if (!Row || IsComboSkillRow(*Row))
     {
         return false; // 연계 스킬은 실행 중인 스킬을 끊고 시작 (클라이언트가 먼저 취소 요청을 보냄)
@@ -588,7 +809,7 @@ bool USkillManagerComponent::DoActivateSkillLogic(FName SkillId)
     {
         return false;
     }
-    const FSkillRow* Row = DataAsset->Skills.Find(SkillId);
+    const FSkillRow* Row = FindSkillRow(SkillId);
     if (!Row || Row->Type != ESkillType::Active)
     {
         return false;
@@ -654,7 +875,7 @@ void USkillManagerComponent::OnSkillActivated(FName SkillId)
     {
         return;
     }
-    const FSkillRow* Row = DataAsset->Skills.Find(SkillId);
+    const FSkillRow* Row = FindSkillRow(SkillId);
     if (!Row)
     {
         return;
@@ -762,6 +983,9 @@ void USkillManagerComponent::ApplyActive_GiveOrUpdate(const FSkillRow& Row, int3
 
 void USkillManagerComponent::ApplyPassive_ApplyOrStack(FName SkillId, const FSkillRow& Row, int32 NewLevel)
 {
+    // 패시브는 그 무기를 들었을 때만 작동 (무기를 바꾸면 RefreshPassives가 다시 적용)
+    if (Row.AllowedClass != JobClass) return;
+
     // [New] 패시브 스킬이 상태이상을 유발하는 경우 캐릭터 캐시 필드에 스탯 및 정보 등록
     if (ANonCharacterBase* NonChar = Cast<ANonCharacterBase>(GetOwner()))
     {
@@ -922,7 +1146,7 @@ bool USkillManagerComponent::GetSkillCooldownDetails(FName SkillId, float& OutRe
 
     if (DataAsset)
     {
-        if (const FSkillRow* Row = DataAsset->Skills.Find(SkillId))
+        if (const FSkillRow* Row = FindSkillRow(SkillId))
         {
             const int32 Lv = GetSkillLevel(SkillId);
             OutTotalDuration = GetSkillCooldownDuration(*Row, Lv);
@@ -940,13 +1164,13 @@ bool USkillManagerComponent::CanLearnSkill(FName SkillId, int32& OutRequiredChar
     OutRequiredCharLevel = 1;
     if (!DataAsset) return false;
 
-    const FSkillRow* Row = DataAsset->Skills.Find(SkillId);
+    const FSkillRow* Row = FindSkillRow(SkillId);
     if (!Row) return false;
 
     const int32 CurrentLv = GetSkillLevel(SkillId);
     if (CurrentLv >= Row->MaxLevel) return false; // 이미 만렙
 
-    if (SkillPoints < 1) return false; // 스킬포인트 부족
+    if (GetSkillPointsForTree(Row->AllowedClass) < 1) return false; // 스킬포인트 부족
 
     const int32 NextLv = CurrentLv + 1;
     const int32 NextLvIdx = NextLv - 1;
@@ -999,6 +1223,18 @@ float USkillManagerComponent::GetDurationBonusForTag(const FGameplayTag& Tag) co
     return TotalBonus;
 }
 
+float USkillManagerComponent::GetActivePassiveValue(FName SkillId, bool bSecondary) const
+{
+    const int32 Lv = GetSkillLevel(SkillId);
+    const FSkillRow* Row = Lv > 0 ? FindSkillRow(SkillId) : nullptr;
+    if (!Row || Row->Type != ESkillType::Passive || Row->AllowedClass != JobClass)
+    {
+        return 0.f;
+    }
+    const TArray<float>& Values = bSecondary ? Row->Combat.LevelScalars : Row->Passive.PassiveValues;
+    return Values.IsValidIndex(Lv - 1) ? Values[Lv - 1] : 0.f;
+}
+
 float USkillManagerComponent::GetRageDurationBonus() const
 {
     static const FGameplayTag RageStateTag = NonTags::State_Rage.GetTag();
@@ -1015,7 +1251,7 @@ float USkillManagerComponent::GetRageDurationBonus() const
             {
                 if (DataAsset)
                 {
-                    if (const FSkillRow* Row = DataAsset->Skills.Find(CheckId))
+                    if (const FSkillRow* Row = FindSkillRow(CheckId))
                     {
                         if (Row->Passive.PassiveValues.IsValidIndex(Lv - 1))
                         {
@@ -1036,7 +1272,7 @@ float USkillManagerComponent::GetBaseRageDuration() const
     // 🌟 DA_Skill_Berserker -> Ber_P_Rage (분노) 행의 PassiveValues[0]에 값이 있으면 최우선 적용!
     if (DataAsset)
     {
-        if (const FSkillRow* Row = DataAsset->Skills.Find(FName("Ber_P_Rage")))
+        if (const FSkillRow* Row = FindSkillRow(FName("Ber_P_Rage")))
         {
             if (Row->Passive.PassiveValues.IsValidIndex(0) && Row->Passive.PassiveValues[0] > 0.f)
             {
@@ -1060,7 +1296,7 @@ int32 USkillManagerComponent::GetRequiredRageHitCount() const
     // 🌟 에디터의 DA_Skill_Berserker -> Ber_P_RageMastery 행에 PassiveValues가 등록되어 있다면 그 값을 최우선 사용!
     if (DataAsset && MasteryLv > 0)
     {
-        if (const FSkillRow* Row = DataAsset->Skills.Find(FName("Ber_P_RageMastery")))
+        if (const FSkillRow* Row = FindSkillRow(FName("Ber_P_RageMastery")))
         {
             if (Row->Passive.PassiveValues.IsValidIndex(MasteryLv - 1))
             {
@@ -1078,6 +1314,12 @@ int32 USkillManagerComponent::GetRequiredRageHitCount() const
 
 bool USkillManagerComponent::AddRageHitCount(int32 Delta)
 {
+    // 분노는 대검 트리의 특성
+    if (JobClass != EJobClass::Berserker)
+    {
+        return false;
+    }
+
     // 🔥 분노 상태가 이미 활성화 중이면 지속시간 동안 추가 카운팅 방지!
     if (bIsRageActive)
     {
@@ -1192,7 +1434,7 @@ void USkillManagerComponent::Client_ActivateRageState_Implementation(float Durat
     FText RageName = FText::FromString(TEXT("분노"));
     if (DataAsset)
     {
-        if (const FSkillRow* Row = DataAsset->Skills.Find(FName("Ber_P_Rage")))
+        if (const FSkillRow* Row = FindSkillRow(FName("Ber_P_Rage")))
         {
             RageIcon = Row->Icon.LoadSynchronous();
             if (!Row->DisplayName.IsEmpty())
@@ -1329,7 +1571,7 @@ void USkillManagerComponent::RestoreSkillLevels(const TMap<FName, int32>& InMap)
         int32 Lv = Elem.Value;
 
         // 스킬 ID 규칙 변경(2026-11-26) 이전 세이브 호환: B_A_xxx / B_P_xxx -> Ber_A_xxx / Ber_P_xxx
-        if (!DataAsset->Skills.Contains(Id))
+        if (!FindSkillRow(Id))
         {
             const FString OldStr = Id.ToString();
             if (OldStr.StartsWith(TEXT("B_A_")) || OldStr.StartsWith(TEXT("B_P_")))
@@ -1338,7 +1580,7 @@ void USkillManagerComponent::RestoreSkillLevels(const TMap<FName, int32>& InMap)
             }
         }
 
-        if (const FSkillRow* Row = DataAsset->Skills.Find(Id))
+        if (const FSkillRow* Row = FindSkillRow(Id))
         {
             const int32 ClampedLv = FMath::Clamp(Lv, 0, Row->MaxLevel);
             if (ClampedLv != Lv)
@@ -1364,48 +1606,52 @@ void USkillManagerComponent::RestoreSkillLevels(const TMap<FName, int32>& InMap)
     }
     
     // 포인트 변경 알림
-    OnSkillPointsChanged.Broadcast(SkillPoints);
+    OnSkillPointsChanged.Broadcast(GetSkillPoints());
 }
 
-void USkillManagerComponent::RestoreFromSave(const TMap<FName, int32>& InLevels, int32 InSkillPoints, int32 CharLevel)
+void USkillManagerComponent::RestoreFromSave(const TMap<FName, int32>& InLevels, int32 CharLevel)
 {
     if (!GetOwner() || !GetOwner()->HasAuthority()) return;
 
-    const int32 TotalEarned = GetTotalSkillPointsForLevel(CharLevel);
+    const int32 TotalEarned = GetTotalSkillPointsForLevel(CharLevel) + BonusSkillPoints;
 
-    // 찍은 포인트 계산 (최대 레벨로 자른 값 기준, 직업 기본 특성의 공짜 1레벨은 빼고)
-    int32 Spent = 0;
-    if (DataAsset)
+    // 옛 ID 변환 + 트리별로 찍은 포인트 계산 (최대 레벨로 자른 값 기준, 기본 특성의 공짜 1레벨은 빼고)
+    TMap<FName, int32> Levels;
+    TMap<EJobClass, int32> SpentByTree;
+    for (const TPair<FName, int32>& Elem : InLevels)
     {
-        for (const TPair<FName, int32>& Elem : InLevels)
+        FName Id = Elem.Key;
+        const FString IdStr = Id.ToString();
+        if (!FindSkillRow(Id) && (IdStr.StartsWith(TEXT("B_A_")) || IdStr.StartsWith(TEXT("B_P_"))))
         {
-            FName Id = Elem.Key;
-            const FString IdStr = Id.ToString();
-            if (!DataAsset->Skills.Contains(Id) && (IdStr.StartsWith(TEXT("B_A_")) || IdStr.StartsWith(TEXT("B_P_"))))
+            Id = FName(*(TEXT("Ber") + IdStr.RightChop(1)));  // RestoreSkillLevels와 같은 옛 ID 변환
+        }
+        const FSkillRow* Row = FindSkillRow(Id);
+        if (!Row) continue;
+
+        const int32 Lv = FMath::Clamp(Elem.Value, 0, Row->MaxLevel);
+        Levels.Add(Id, Lv);
+        SpentByTree.FindOrAdd(Row->AllowedClass) += (Id == RageTraitId) ? FMath::Max(0, Lv - 1) : Lv;
+    }
+
+    for (const TPair<EJobClass, int32>& Pair : SpentByTree)
+    {
+        if (Pair.Value > TotalEarned)
+        {
+            UE_LOG(LogTemp, Warning, TEXT("[Save] %s 트리에 찍은 포인트 %d > 레벨 %d에서 받을 수 있는 %d. 이 트리를 초기화합니다"),
+                   *GetTreeDisplayName(Pair.Key).ToString(), Pair.Value, CharLevel, TotalEarned);
+            for (auto It = Levels.CreateIterator(); It; ++It)
             {
-                Id = FName(*(TEXT("Ber") + IdStr.RightChop(1)));  // RestoreSkillLevels와 같은 옛 ID 변환
+                const FSkillRow* Row = FindSkillRow(It.Key());
+                if (Row && Row->AllowedClass == Pair.Key)
+                {
+                    It.RemoveCurrent();
+                }
             }
-            const FSkillRow* Row = DataAsset->Skills.Find(Id);
-            if (!Row) continue;
-            int32 Lv = FMath::Clamp(Elem.Value, 0, Row->MaxLevel);
-            if (JobClass == EJobClass::Berserker && Id == FName("Ber_P_Rage"))
-            {
-                Lv = FMath::Max(0, Lv - 1);
-            }
-            Spent += Lv;
         }
     }
 
-    if (Spent > TotalEarned)
-    {
-        UE_LOG(LogTemp, Warning, TEXT("[Save] 찍은 스킬 포인트 %d > 레벨 %d에서 받을 수 있는 %d. 스킬을 초기화합니다"), Spent, CharLevel, TotalEarned);
-        SetSkillPoints(TotalEarned);
-        OnSkillPointsChanged.Broadcast(SkillPoints);
-        return;
-    }
-
-    SetSkillPoints(FMath::Clamp(InSkillPoints, 0, TotalEarned - Spent));
-    RestoreSkillLevels(InLevels);
+    RestoreSkillLevels(Levels);
 }
 
 FName USkillManagerComponent::GetActiveComboSkillId(FName BaseSkillId) const
@@ -1515,7 +1761,7 @@ void USkillManagerComponent::OpenPendingComboWindow()
     {
         if (DataAsset)
         {
-            if (const FSkillRow* NextRow = DataAsset->Skills.Find(NextSkillId))
+            if (const FSkillRow* NextRow = FindSkillRow(NextSkillId))
             {
                 const int32 Lv = GetSkillLevel(NextSkillId);
                 CooldownTotal = GetSkillCooldownDuration(*NextRow, Lv);

@@ -408,12 +408,21 @@ void UNonUIManagerComponent::UpdateSP(float Current, float Max) {
     InGameHUD->UpdateSP(Current, Max);
 }
 void UNonUIManagerComponent::UpdateEXP(float Current, float Max) {
-  if (InGameHUD)
-    InGameHUD->UpdateEXP(Current, Max);
+  if (InGameHUD) {
+    // 최고 레벨의 ExpToNextLevel(0)은 클라이언트에 복제되지 않을 수 있어 (기본값과 같음) 레벨로 판단
+    const ANonCharacterBase *MyChar = Cast<ANonCharacterBase>(GetOwner());
+    InGameHUD->UpdateEXP(Current, (MyChar && MyChar->IsMaxLevel()) ? 0.f : Max);
+  }
 }
 void UNonUIManagerComponent::UpdateLevel(int32 NewLevel) {
   if (InGameHUD) {
     InGameHUD->UpdateLevel(NewLevel);
+  }
+  // 레벨이 바뀌면 필요 경험치도 바뀜. 경험치가 그대로면(0 → 0) 변경 알림이 없어서 여기서 다시 그린다
+  if (const ANonCharacterBase *MyChar = Cast<ANonCharacterBase>(GetOwner())) {
+    if (const UNonAttributeSet *AS = Cast<UNonAttributeSet>(MyChar->GetAttributeSet())) {
+      UpdateEXP(AS->GetExp(), AS->GetExpToNextLevel());
+    }
   }
 }
 
@@ -498,20 +507,10 @@ void UNonUIManagerComponent::SetUIInputMode(bool bShowCursor /*=false*/) {
     PC->bShowMouseCursor = bShowCursor;
 
     if (bShowCursor) {
-      FInputModeGameAndUI Mode;
-      Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-      Mode.SetHideCursorDuringCapture(false);
-      PC->SetInputMode(Mode);
+      UIViewportUtils::SetGameAndUIInput(PC);
 
       PC->bEnableClickEvents = true;
       PC->bEnableMouseOverEvents = true;
-
-      // [New] UI가 활성화되어 있는 동안 월드의 빈 곳을 마우스 클릭하더라도 마우스가 캡처되거나 사라지지 않도록 방지
-      if (UWorld* World = PC->GetWorld()) {
-        if (UGameViewportClient* ViewportClient = World->GetGameViewport()) {
-          ViewportClient->SetMouseCaptureMode(EMouseCaptureMode::NoCapture);
-        }
-      }
 
       // 커서가 새로 나타나는 시점이라면 중앙 정렬
       if (!bWasVisible) {
@@ -520,16 +519,7 @@ void UNonUIManagerComponent::SetUIInputMode(bool bShowCursor /*=false*/) {
         PC->SetMouseLocation(SizeX / 2, SizeY / 2);
       }
     } else {
-      PC->SetInputMode(FInputModeGameOnly{});
-      PC->bEnableClickEvents = false;
-      PC->bEnableMouseOverEvents = false;
-
-      // [New] UI가 비활성화되면 원래의 마우스 캡처 정책으로 안전하게 복구
-      if (UWorld* World = PC->GetWorld()) {
-        if (UGameViewportClient* ViewportClient = World->GetGameViewport()) {
-          ViewportClient->SetMouseCaptureMode(EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown);
-        }
-      }
+      UIViewportUtils::SetGameOnlyInput(PC);
     }
 
     PC->SetIgnoreMoveInput(false);
@@ -539,21 +529,9 @@ void UNonUIManagerComponent::SetUIInputMode(bool bShowCursor /*=false*/) {
 
 void UNonUIManagerComponent::SetGameInputMode() {
   if (APlayerController *PC = GetPC()) {
-    PC->bShowMouseCursor = false;
-    PC->SetInputMode(FInputModeGameOnly{});
-
-    PC->bEnableClickEvents = false;
-    PC->bEnableMouseOverEvents = false;
-
+    UIViewportUtils::SetGameOnlyInput(PC);
     PC->SetIgnoreMoveInput(false);
     PC->SetIgnoreLookInput(false);
-
-    // [New] 게임 플레이 모드로 원복되는 시점이므로 마우스 캡처 모드를 기본값으로 최종 복구
-    if (UWorld* World = PC->GetWorld()) {
-      if (UGameViewportClient* ViewportClient = World->GetGameViewport()) {
-        ViewportClient->SetMouseCaptureMode(EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown);
-      }
-    }
   }
 }
 
@@ -581,9 +559,12 @@ void UNonUIManagerComponent::RegisterWindow(UUserWidget *Window) {
     // 처음 뷰포트에 붙일 때
     Window->AddToViewport(++TopZOrder);
   } else {
-    // 이미 뷰포트에 있으면 ZOrder만 올림
-    Window->RemoveFromParent();
-    Window->AddToViewport(++TopZOrder);
+    // 이미 뷰포트에 있으면 순서만 올림. 드래그 창은 떼었다 붙이지 않는다
+    // (붙일 때마다 내용이 다시 만들어지는 것을 막음)
+    if (!Cast<UDraggableWindowBase>(Window) || !RaiseWindowLayer(Window)) {
+      Window->RemoveFromParent();
+      Window->AddToViewport(++TopZOrder);
+    }
   }
 
   // 창이 하나라도 열리면 커서 보이기 (단, 상호작용 프롬프트 등은 제외해야 할
@@ -595,6 +576,38 @@ void UNonUIManagerComponent::RegisterWindow(UUserWidget *Window) {
 void UNonUIManagerComponent::BringToFront(UUserWidget *Window) {
   // RegisterWindow 안에서 ZOrder 올리고 위치 복원까지 다 처리
   RegisterWindow(Window);
+}
+
+void UNonUIManagerComponent::RaiseWindow(UUserWidget *Window) {
+  if (!Window || !Window->IsInViewport()) {
+    return;
+  }
+  const int32 Idx = OpenWindows.IndexOfByPredicate(
+      [Window](const TWeakObjectPtr<UUserWidget> &Item) {
+        return Item.Get() == Window;
+      });
+  if (Idx == INDEX_NONE || Idx == OpenWindows.Num() - 1) {
+    return; // 닫힌 창이거나 이미 맨 앞
+  }
+
+  if (RaiseWindowLayer(Window)) {
+    OpenWindows.RemoveAt(Idx);
+    OpenWindows.Add(Window);
+  }
+}
+
+bool UNonUIManagerComponent::RaiseWindowLayer(UUserWidget *Window) {
+  // 창을 담은 화면 층(SConstraintCanvas)만 다시 올린다. 창 위젯 자체는 건드리지 않음
+  const TSharedPtr<SWidget> Slate = Window->GetCachedWidget();
+  const TSharedPtr<SWidget> Layer = Slate ? Slate->GetParentWidget() : nullptr;
+  UGameViewportClient *Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
+  static const FName LayerType(TEXT("SConstraintCanvas"));
+  if (!Viewport || !Layer || Layer->GetType() != LayerType) {
+    return false;
+  }
+  Viewport->RemoveViewportWidgetContent(Layer.ToSharedRef());
+  Viewport->AddViewportWidgetContent(Layer.ToSharedRef(), ++TopZOrder + 10); // AddToViewport와 같은 +10
+  return true;
 }
 
 void UNonUIManagerComponent::UnregisterWindow(UUserWidget *Window) {
@@ -609,6 +622,49 @@ void UNonUIManagerComponent::UnregisterWindow(UUserWidget *Window) {
 }
 
 // ========================= Utils =========================
+bool UNonUIManagerComponent::IsCursorOverUI() const {
+  return FSlateApplication::IsInitialized() &&
+         IsScreenPosOverUI(FSlateApplication::Get().GetCursorPos());
+}
+
+bool UNonUIManagerComponent::IsScreenPosOverUI(const FVector2D &ScreenPos) const {
+  if (!FSlateApplication::IsInitialized()) {
+    return false;
+  }
+
+  // 1) 커서 아래 위젯 경로에 HUD 전체가 아닌 게임 위젯이 있으면 UI 위
+  FSlateApplication &Slate = FSlateApplication::Get();
+  const FWidgetPath Path = Slate.LocateWindowUnderMouse(
+      ScreenPos, Slate.GetInteractiveTopLevelWindows());
+  const TSharedPtr<SWidget> HudSlate =
+      InGameHUD ? InGameHUD->GetCachedWidget() : nullptr;
+  static const FName ObjectWidgetType(TEXT("SObjectWidget"));
+  for (int32 i = 0; Path.IsValid() && i < Path.Widgets.Num(); ++i) {
+    const TSharedRef<SWidget> Widget = Path.Widgets[i].Widget;
+    if (Widget->GetType() == ObjectWidgetType && Widget != HudSlate) {
+      return true;
+    }
+  }
+
+  // 2) 창 안의 빈 틈 (클릭을 받지 않는 부분)도 창으로 본다.
+  //    위치를 정하지 않은 창(캐릭터 창)은 영역이 화면 전체라 제외 (내용은 1에서 잡힘)
+  const TSharedPtr<SViewport> Screen = UIViewportUtils::GetGameViewportSViewport(GetWorld());
+  const FVector2D ScreenSize = Screen ? FVector2D(Screen->GetCachedGeometry().GetAbsoluteSize()) : FVector2D::ZeroVector;
+  for (const TWeakObjectPtr<UUserWidget> &W : OpenWindows) {
+    const UDraggableWindowBase *Window = Cast<UDraggableWindowBase>(W.Get());
+    if (!Window || !Window->IsInViewport() || !Window->IsVisible()) {
+      continue;
+    }
+    const FGeometry &Geo = Window->GetCachedGeometry();
+    const FVector2D Size(Geo.GetAbsoluteSize());
+    const bool bWholeScreen = Size.X >= ScreenSize.X * 0.95f && Size.Y >= ScreenSize.Y * 0.95f;
+    if (!bWholeScreen && Geo.IsUnderLocation(ScreenPos)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool UNonUIManagerComponent::IsAnyWindowVisible() const {
   if (IsInventoryVisible())
     return true;

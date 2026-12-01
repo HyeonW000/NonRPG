@@ -49,13 +49,16 @@ void UCharacterCreationWidget::NativeConstruct()
 		Btn_Next->OnClicked.AddDynamic(this, &UCharacterCreationWidget::OnClickNext);
 	}
 
-	// 초기 화면: 직업 선택 (인덱스 0)
+	// 클래스는 고르지 않음 (무기가 곧 역할, NON-DIS-14): 이름을 정하는 화면부터 시작
+	SelectedClassIndex = (int32)EJobClass::Defender;
+	for (UButton* ClassButton : { Btn_Class_Defender.Get(), Btn_Class_Berserker.Get(), Btn_Class_Cleric.Get(), Btn_Class_Sorcerer.Get() })
+	{
+		if (ClassButton) ClassButton->SetVisibility(ESlateVisibility::Collapsed);
+	}
 	if (Switcher_Main)
 	{
-		Switcher_Main->SetActiveWidgetIndex(0);
+		Switcher_Main->SetActiveWidgetIndex(1);
 	}
-	
-	if (Btn_Next) Btn_Next->SetIsEnabled(false); 
 
 	// [New] 미리보기 캐릭터 찾기 ("PreviewChar" 태그)
 	TArray<AActor*> FoundActors;
@@ -77,6 +80,9 @@ void UCharacterCreationWidget::NativeConstruct()
 	if (Border_Class_Cleric) Border_Class_Cleric->SetVisibility(ESlateVisibility::Hidden); 
 	if (Border_Class_Sorcerer) Border_Class_Sorcerer->SetVisibility(ESlateVisibility::Hidden);
 
+	// 시작 무기를 든 모습
+	UpdatePreviewModel(EJobClass::Defender);
+
 	// [New] 카메라 전환
 	if (APlayerController* PC = GetOwningPlayer())
 	{
@@ -93,12 +99,6 @@ void UCharacterCreationWidget::NativeConstruct()
 			PC->SetViewTargetWithBlend(PreviewCameraActor, 0.5f);
 
 
-			if (PreviewCharacter)
-			{
-				// [Fix] 처음에는 숨겨둠 -> 직업 버튼 누르면 등장
-				PreviewCharacter->SetActorHiddenInGame(true);
-
-			}
 		}
 		else
 		{
@@ -174,11 +174,8 @@ void UCharacterCreationWidget::OnClickNext()
 
 void UCharacterCreationWidget::OnClickBack()
 {
-	// 이전 화면(직업 선택)으로 돌아가기
-	if (Switcher_Main)
-	{
-		Switcher_Main->SetActiveWidgetIndex(0);
-	}
+	// 클래스 선택 화면이 없으므로 취소와 같음
+	OnClickCancel();
 }
 
 void UCharacterCreationWidget::OnClickCreate()
@@ -206,7 +203,6 @@ void UCharacterCreationWidget::OnClickCreate()
 		NewData->CurrentHP = 100.f; // 직업별로 다르게 하려면 데이터 테이블 참조 필요
 		NewData->CurrentMP = 100.f;
 		NewData->SaveVersion = NonSaveVersion::Current;
-		NewData->SkillPoints = 1; // 새 캐릭터는 스킬 포인트 1개로 시작 (2026-11-28 또 결정)
 		
 	// 3. 저장 (캐릭터 세이브는 하나)
     FString SaveSlotName = TEXT("Slot0");
@@ -246,6 +242,7 @@ void UCharacterCreationWidget::UpdatePreviewModel(EJobClass Job)
 
 		// 1레벨 기준으로 해당 직업의 외형으로 초기화 (스탯은 상관없음)
 		PreviewCharacter->InitCharacterData(Job, 1);
+		PreviewCharacter->GiveStartingWeapons(false);
 		
 		// (선택) 무기까지 들어주려면 Armed 상태로 설정
 		// PreviewCharacter->SetArmed(true); 

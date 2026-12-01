@@ -86,6 +86,8 @@ public:
     UFUNCTION(BlueprintCallable, Category = "HUD|Boss")
     void UpdateBossHP(float HP, float MaxHP);
 
+    void SetBossName(const FString& BossName);
+
     /** 보스 그로기 게이지 (설계서 5장 5). 그로기 중에는 바를 가득 채워 강조하고 'TextBlock_BossGroggy' 표시 */
     UFUNCTION(BlueprintCallable, Category = "HUD|Boss")
     void UpdateBossGroggy(float Value, float MaxValue, bool bGroggy);
@@ -275,6 +277,10 @@ protected:
 
     // EXP
     float EXP_Current = 0.f;
+
+    /** 마지막으로 받은 경험치 값 (레벨이 나중에 도착하면 다시 그림) */
+    float LastExp = 0.f;
+    float LastExpMax = 0.f;
     float EXP_Max = 1.f;
     float EXP_DisplayPercent = 0.f;
 

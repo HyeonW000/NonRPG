@@ -27,6 +27,75 @@ void UQuickSlotManager::BeginPlay()
     {
         SkillIdsPerSlot[i] = NAME_None;
     }
+
+    if (USkillManagerComponent* SkillMgr = GetSkillManager())
+    {
+        SkillMgr->OnJobChanged.AddUniqueDynamic(this, &UQuickSlotManager::OnTreeChanged);
+    }
+}
+
+USkillManagerComponent* UQuickSlotManager::GetSkillManager() const
+{
+    return GetOwner() ? GetOwner()->FindComponentByClass<USkillManagerComponent>() : nullptr;
+}
+
+UQuickSlotManager::FQuickSlotSet UQuickSlotManager::MakeEmptySet() const
+{
+    FQuickSlotSet Set;
+    Set.Slots.SetNum(NumSlots);
+    Set.SkillIds.Init(NAME_None, NumSlots);
+    for (int32 i = 0; i < NumSlots; ++i)
+    {
+        Set.Slots[i].SlotIndex = i;
+    }
+    return Set;
+}
+
+void UQuickSlotManager::OnTreeChanged(EJobClass NewTree)
+{
+    SwitchToTree(NewTree);
+}
+
+void UQuickSlotManager::SwitchToTree(EJobClass NewTree)
+{
+    if (NewTree == EJobClass::None || NewTree == CurrentTree || Slots.Num() != NumSlots)
+    {
+        return;
+    }
+    if (CurrentTree == EJobClass::None)
+    {
+        CurrentTree = NewTree; // 처음: 지금 내용이 곧 이 무기의 퀵슬롯
+        return;
+    }
+
+    FQuickSlotSet Old;
+    Old.Slots = Slots;
+    Old.SkillIds = SkillIdsPerSlot;
+
+    if (const FQuickSlotSet* Found = StoredSets.Find(NewTree))
+    {
+        Slots = Found->Slots;
+        SkillIdsPerSlot = Found->SkillIds;
+        StoredSets.Remove(NewTree);
+    }
+    else
+    {
+        // 처음 드는 무기: 물약 자리만 그대로 복사
+        SkillIdsPerSlot.Init(NAME_None, NumSlots);
+    }
+    StoredSets.Add(CurrentTree, MoveTemp(Old));
+    CurrentTree = NewTree;
+    BroadcastAll();
+}
+
+void UQuickSlotManager::BroadcastAll()
+{
+    // 보관해 둔 동안 사라진 아이템은 같은 종류로 다시 잇고, 화면을 갱신
+    OnInventorySlotUpdated(INDEX_NONE, nullptr);
+    for (int32 i = 0; i < NumSlots; ++i)
+    {
+        OnQuickSlotChanged.Broadcast(i, ResolveItem(i));
+    }
 }
 
 bool UQuickSlotManager::AssignFromInventory(int32 QuickIndex, UInventoryComponent* SourceInv, int32 SourceIdx)
@@ -59,6 +128,18 @@ bool UQuickSlotManager::AssignFromInventory(int32 QuickIndex, UInventoryComponen
     E.Inventory = SourceInv;
     E.ItemInstanceId = Item->InstanceId;
     E.ItemId = Item->ItemId;        //  타입 기억
+
+    // 다른 무기의 퀵슬롯에도 같은 칸이 비어 있으면 넣어 줌 (물약을 무기마다 다시 넣지 않게)
+    for (TPair<EJobClass, FQuickSlotSet>& Pair : StoredSets)
+    {
+        FQuickSlotSet& Set = Pair.Value;
+        const bool bAlreadyThere = Set.Slots.ContainsByPredicate([&E](const FQuickSlotEntry& S) { return S.ItemId == E.ItemId; });
+        if (!bAlreadyThere && Set.SkillIds[QuickIndex].IsNone() && Set.Slots[QuickIndex].ItemId.IsNone())
+        {
+            Set.Slots[QuickIndex] = E;
+            Set.Slots[QuickIndex].SlotIndex = QuickIndex;
+        }
+    }
 
     EnsureInventoryObserved(SourceInv);     //  변경 감지 바인딩
     OnQuickSlotChanged.Broadcast(QuickIndex, Item);
@@ -440,6 +521,17 @@ void UQuickSlotManager::AssignSkillToSlot(int32 QuickIndex, FName SkillId)
 {
     if (QuickIndex < 0 || QuickIndex >= NumSlots) return;
 
+    // 지금 든 무기의 스킬만 (다른 무기의 스킬은 그 무기를 들고 등록)
+    if (const USkillManagerComponent* SkillMgr = GetSkillManager())
+    {
+        const FSkillRow* Row = SkillMgr->FindSkillRow(SkillId);
+        if (Row && Row->AllowedClass != SkillMgr->GetJobClass())
+        {
+            OnQuickSlotChanged.Broadcast(QuickIndex, ResolveItem(QuickIndex));
+            return;
+        }
+    }
+
     // 같은 스킬이 다른 슬롯에 있으면 제거
     if (!SkillId.IsNone())
     {
@@ -488,73 +580,121 @@ bool UQuickSlotManager::IsSlotAssigned(int32 QuickIndex) const
 TArray<FQuickSlotSaveData> UQuickSlotManager::GetQuickSlotsForSave() const
 {
     TArray<FQuickSlotSaveData> OutData;
-    for (int32 i = 0; i < NumSlots; ++i)
+    auto AddSet = [this, &OutData](EJobClass Tree, const TArray<FQuickSlotEntry>& InSlots, const TArray<FName>& InSkillIds)
     {
-        FQuickSlotSaveData Data;
-        Data.SlotIndex = i;
-        
-        // 1. 스킬 체크
-        if (SkillIdsPerSlot.IsValidIndex(i) && !SkillIdsPerSlot[i].IsNone())
+        for (int32 i = 0; i < NumSlots; ++i)
         {
-            Data.SkillId = SkillIdsPerSlot[i];
-            OutData.Add(Data);
-            continue; // 스킬이 우선순위 or 배타적이라고 가정(현재 로직상)
+            FQuickSlotSaveData Data;
+            Data.SlotIndex = i;
+            Data.Tree = Tree;
+            // 스킬과 아이템은 한 칸에 하나만
+            if (InSkillIds.IsValidIndex(i) && !InSkillIds[i].IsNone())
+            {
+                Data.SkillId = InSkillIds[i];
+                OutData.Add(Data);
+            }
+            else if (InSlots.IsValidIndex(i) && !InSlots[i].ItemId.IsNone())
+            {
+                Data.ItemId = InSlots[i].ItemId;
+                OutData.Add(Data);
+            }
         }
+    };
 
-        // 2. 아이템 체크
-        if (Slots.IsValidIndex(i) && !Slots[i].ItemId.IsNone())
+    EJobClass Tree = CurrentTree;
+    if (Tree == EJobClass::None)
+    {
+        if (const USkillManagerComponent* SkillMgr = GetSkillManager())
         {
-            Data.ItemId = Slots[i].ItemId;
-            OutData.Add(Data);
+            Tree = SkillMgr->GetJobClass();
         }
+    }
+    AddSet(Tree, Slots, SkillIdsPerSlot);
+
+    // 저장 내용이 순서 때문에 달라 보이지 않게 정해진 순서로
+    TArray<EJobClass> Trees;
+    StoredSets.GetKeys(Trees);
+    Trees.Sort();
+    for (const EJobClass Stored : Trees)
+    {
+        AddSet(Stored, StoredSets[Stored].Slots, StoredSets[Stored].SkillIds);
     }
     return OutData;
 }
 
-
-
 void UQuickSlotManager::RestoreQuickSlotsFromSave(const TArray<FQuickSlotSaveData>& InData, UInventoryComponent* InventoryComp, UEquipmentComponent* EquipComp)
 {
-    // 1. 기존 슬롯 클리어
-    for (int32 i = 0; i < NumSlots; ++i)
-    {
-        ClearSlot(i);
-        ClearSkillFromSlot(i);
-    }
+    const USkillManagerComponent* SkillMgr = GetSkillManager();
+    const EJobClass NowTree = SkillMgr ? SkillMgr->GetJobClass() : EJobClass::Defender;
 
-    // 2. 데이터 복구
+    auto FillItem = [InventoryComp](FQuickSlotEntry& Entry, FName ItemId)
+    {
+        if (!InventoryComp) return;
+        for (int32 i = 0; i < InventoryComp->GetSlotCount(); ++i)
+        {
+            const UInventoryItem* It = InventoryComp->GetItemAt(i);
+            if (It && It->ItemId == ItemId)
+            {
+                Entry.Inventory = InventoryComp;
+                Entry.ItemInstanceId = It->InstanceId;
+                Entry.ItemId = ItemId;
+                return;
+            }
+        }
+    };
+
+    TMap<EJobClass, FQuickSlotSet> Sets;
+    auto GetSet = [this, &Sets](EJobClass Tree) -> FQuickSlotSet&
+    {
+        if (!Sets.Contains(Tree))
+        {
+            Sets.Add(Tree, MakeEmptySet());
+        }
+        return Sets[Tree];
+    };
+    GetSet(NowTree);
+
+    const bool bLevelsKnown = SkillMgr && SkillMgr->GetSkillLevelMap().Num() > 0;
+
+    // 1. 스킬 (옛 세이브는 무기 칸이 없으므로 스킬이 속한 무기로)
     for (const FQuickSlotSaveData& Data : InData)
     {
-        if (Data.SlotIndex < 0 || Data.SlotIndex >= NumSlots) continue;
-
-        // 스킬 복구
-        if (!Data.SkillId.IsNone())
+        if (Data.SlotIndex < 0 || Data.SlotIndex >= NumSlots || Data.SkillId.IsNone()) continue;
+        EJobClass Tree = Data.Tree;
+        if (Tree == EJobClass::None)
         {
-            AssignSkillToSlot(Data.SlotIndex, Data.SkillId);
+            const FSkillRow* Row = SkillMgr ? SkillMgr->FindSkillRow(Data.SkillId) : nullptr;
+            Tree = Row ? Row->AllowedClass : NowTree;
         }
-        else if (!Data.ItemId.IsNone())
+        // 초기화된 트리의 스킬은 빼 둠 (레벨이 아직 복제되지 않았으면 목록이 비어 있으므로 그대로 둠)
+        if (bLevelsKnown && SkillMgr->GetSkillLevel(Data.SkillId) <= 0) continue;
+        GetSet(Tree).SkillIds[Data.SlotIndex] = Data.SkillId;
+    }
+
+    // 2. 아이템 (옛 세이브는 모든 무기의 빈 칸에)
+    for (const FQuickSlotSaveData& Data : InData)
+    {
+        if (Data.SlotIndex < 0 || Data.SlotIndex >= NumSlots || Data.ItemId.IsNone()) continue;
+        if (Data.Tree != EJobClass::None)
         {
-            bool bFound = false;
-
-            // (A) 인벤토리 검색
-            if (InventoryComp)
+            FillItem(GetSet(Data.Tree).Slots[Data.SlotIndex], Data.ItemId);
+            continue;
+        }
+        for (TPair<EJobClass, FQuickSlotSet>& Pair : Sets)
+        {
+            if (Pair.Value.SkillIds[Data.SlotIndex].IsNone())
             {
-                const int32 InvSize = InventoryComp->GetSlotCount();
-                for (int32 i = 0; i < InvSize; ++i)
-                {
-                    if (UInventoryItem* It = InventoryComp->GetItemAt(i))
-                    {
-                        if (It->ItemId == Data.ItemId)
-                        {
-                            AssignFromInventory(Data.SlotIndex, InventoryComp, i);
-                            bFound = true;
-                            break; 
-                        }
-                    }
-                }
+                FillItem(Pair.Value.Slots[Data.SlotIndex], Data.ItemId);
             }
-
-
         }
     }
+
+    // 3. 지금 무기의 것을 꺼내고 나머지는 보관
+    Slots = Sets[NowTree].Slots;
+    SkillIdsPerSlot = Sets[NowTree].SkillIds;
+    Sets.Remove(NowTree);
+    StoredSets = MoveTemp(Sets);
+    CurrentTree = NowTree;
+    EnsureInventoryObserved(InventoryComp);
+    BroadcastAll();
 }

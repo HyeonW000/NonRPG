@@ -137,19 +137,19 @@ void UPartyMemberEntryWidget::GetJobDisplayInfo(EJobClass Job, FString& OutJobNa
     switch (Job)
     {
     case EJobClass::Defender:
-        OutJobName = TEXT("수호자");
+        OutJobName = TEXT("방패");
         OutBadgeColor = FLinearColor(0.35f, 0.72f, 1.0f, 1.0f); // 수호 - 청색
         break;
     case EJobClass::Berserker:
-        OutJobName = TEXT("광전사");
+        OutJobName = TEXT("대검");
         OutBadgeColor = FLinearColor(1.0f, 0.35f, 0.35f, 1.0f); // 버서커 - 붉은색
         break;
     case EJobClass::Cleric:
-        OutJobName = TEXT("사제");
+        OutJobName = TEXT("석장");
         OutBadgeColor = FLinearColor(0.4f, 0.95f, 0.65f, 1.0f); // 클레릭 - 에메랄드 그린
         break;
     case EJobClass::Sorcerer:
-        OutJobName = TEXT("마법사");
+        OutJobName = TEXT("부적");
         OutBadgeColor = FLinearColor(0.85f, 0.45f, 1.0f, 1.0f); // 소서러 - 퍼플
         break;
     default:

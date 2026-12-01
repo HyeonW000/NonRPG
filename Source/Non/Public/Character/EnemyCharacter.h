@@ -381,6 +381,23 @@ public:
     UPROPERTY(VisibleInstanceOnly, Transient, BlueprintReadOnly, Category = "Reward")
     float ExpReward = 10.f;
 
+    /** 지금 쓰는 패턴의 피해 배율 (보스 데이터의 DamageScale, 서버). 일반 몬스터는 1 */
+    float CurrentSkillDamageScale = 1.f;
+
+    /** 공격력 감소(무력화) 적용 (서버). 남아 있는 것보다 약하면 무시 */
+    void ApplyAttackDown(float Ratio, float Duration);
+
+    /** 공격력 감소 표시 (복제) */
+    UPROPERTY(ReplicatedUsing = OnRep_AttackDownShown, BlueprintReadOnly, Category = "Combat")
+    bool bAttackDownShown = false;
+
+    UFUNCTION()
+    virtual void OnRep_AttackDownShown();
+
+    /** 공격력 감소가 걸려 있으면 1보다 작음 (서버) */
+    UFUNCTION(BlueprintPure, Category = "Combat")
+    float GetOutgoingDamageScale() const;
+
     // 파티 경험치 분배 설정(반경/보너스)은 CorpseComponent로 이동
     void DistributeExpOnDeath(ANonCharacterBase* KillerChar);
 
@@ -678,4 +695,10 @@ public:
 
 private:
     void BindASCDelegates();
+
+private:
+    // 공격력 감소 (서버 전용)
+    FTimerHandle AttackDownTimerHandle;
+    float AttackDownRatio = 0.f;
+    float AttackDownUntil = 0.f;
 };

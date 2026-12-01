@@ -101,14 +101,22 @@ public:
     UFUNCTION(BlueprintCallable, BlueprintPure, Category = "UI|Windows")
     UUserWidget* GetWindow(EGameWindowType Type) const;
 
-    // Hover 추적 (Public이어야 함)
-    void NotifyWindowHover(UUserWidget* Window, bool bHovered)
+    /** 열려 있는 창을 맨 앞으로. 창을 떼었다 붙이지 않으므로 내용이 다시 초기화되지 않고 입력 모드도 그대로 */
+    void RaiseWindow(UUserWidget* Window);
+
+    /** 창이 화면 안에 모두 들어오도록 위치를 제한 (단위는 셋 다 같게) */
+    static FVector2D ClampToViewport(const FVector2D& InPx, const FVector2D& ViewportPx, const FVector2D& WindowPx)
     {
-        if (bHovered) ++HoveredWindowCount;
-        else          HoveredWindowCount = FMath::Max(0, HoveredWindowCount - 1);
+        const float X = FMath::Clamp(InPx.X, 0.f, FMath::Max(0.f, ViewportPx.X - WindowPx.X));
+        const float Y = FMath::Clamp(InPx.Y, 0.f, FMath::Max(0.f, ViewportPx.Y - WindowPx.Y));
+        return FVector2D(X, Y);
     }
+
+    /** 커서가 지금 UI(창, 퀵슬롯, 채팅 등) 위에 있는지. 부를 때마다 화면에서 직접 확인 */
     UFUNCTION(BlueprintCallable, BlueprintPure, Category = "UI|Windows")
-    bool IsCursorOverUI() const { return HoveredWindowCount > 0; }
+    bool IsCursorOverUI() const;
+    /** 화면 좌표(데스크톱 기준)가 UI 위인지 */
+    bool IsScreenPosOverUI(const FVector2D& ScreenPos) const;
 
     UFUNCTION(BlueprintCallable, Category = "UI")
     void RefreshCharacterEquipmentUI();
@@ -266,6 +274,7 @@ protected:
 private:
     APlayerController* GetPC() const;
     static bool GetWidgetViewportPos(UUserWidget* W, FVector2D& OutViewportPos);
+    bool RaiseWindowLayer(UUserWidget* Window);
 
     UFUNCTION()
     void OnJobChanged(EJobClass NewJob);
@@ -284,14 +293,4 @@ private:
     FTimerHandle DeferredPosTimerHandle;
     bool bDeferredPosScheduled = false;
     bool bIsMerchantShopActive = false;
-
-
-    int32 HoveredWindowCount = 0;
-
-    static FVector2D ClampToViewport(const FVector2D& InPx, const FVector2D& ViewportPx, const FVector2D& WindowPx)
-    {
-        const float X = FMath::Clamp(InPx.X, 0.f, FMath::Max(0.f, ViewportPx.X - WindowPx.X));
-        const float Y = FMath::Clamp(InPx.Y, 0.f, FMath::Max(0.f, ViewportPx.Y - WindowPx.Y));
-        return FVector2D(X, Y);
-    }
 };

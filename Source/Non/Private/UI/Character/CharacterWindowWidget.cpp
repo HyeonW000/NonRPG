@@ -163,6 +163,57 @@ void UCharacterWindowWidget::NativeConstruct()
     bInitOnce = true;
 }
 
+// 능력치 창이 듣는 속성
+static const TArray<FGameplayAttribute>& GetShownAttributes()
+{
+    static const TArray<FGameplayAttribute> Attrs = {
+        UNonAttributeSet::GetHPAttribute(),
+        UNonAttributeSet::GetMaxHPAttribute(),
+        UNonAttributeSet::GetMPAttribute(),
+        UNonAttributeSet::GetMaxMPAttribute(),
+        UNonAttributeSet::GetLevelAttribute(),
+        UNonAttributeSet::GetAttackPowerAttribute(),
+        UNonAttributeSet::GetDefenseAttribute(),
+        UNonAttributeSet::GetMagicPowerAttribute(),
+        UNonAttributeSet::GetMagicResistAttribute(),
+        UNonAttributeSet::GetCriticalRateAttribute(),
+        UNonAttributeSet::GetCriticalDamageAttribute()
+    };
+    return Attrs;
+}
+
+void UCharacterWindowWidget::BindStatDelegates()
+{
+    APawn* Pawn = GetOwningPlayerPawn();
+    UAbilitySystemComponent* ASC = Pawn ? Pawn->FindComponentByClass<UAbilitySystemComponent>() : nullptr;
+    if (!ASC || BoundASC == ASC)
+    {
+        return;   // 창을 열 때마다 겹쳐 걸지 않는다
+    }
+    UnbindStatDelegates();
+    BoundASC = ASC;
+    for (const FGameplayAttribute& Attr : GetShownAttributes())
+    {
+        ASC->GetGameplayAttributeValueChangeDelegate(Attr).AddUObject(this, &UCharacterWindowWidget::OnAttributeChanged);
+    }
+    // 분노 버프 부여/해제 때 능력치 갱신
+    ASC->RegisterGameplayTagEvent(NonTags::State_Rage.GetTag(), EGameplayTagEventType::NewOrRemoved)
+        .AddWeakLambda(this, [this](const FGameplayTag, int32) { UpdateStats(); });
+}
+
+void UCharacterWindowWidget::UnbindStatDelegates()
+{
+    if (UAbilitySystemComponent* ASC = BoundASC.Get())
+    {
+        for (const FGameplayAttribute& Attr : GetShownAttributes())
+        {
+            ASC->GetGameplayAttributeValueChangeDelegate(Attr).RemoveAll(this);
+        }
+        ASC->RegisterGameplayTagEvent(NonTags::State_Rage.GetTag(), EGameplayTagEventType::NewOrRemoved).RemoveAll(this);
+    }
+    BoundASC.Reset();
+}
+
 void UCharacterWindowWidget::NativeDestruct()
 {
     if (OwnerEquipment && bEquipDelegatesBound)
@@ -172,43 +223,7 @@ void UCharacterWindowWidget::NativeDestruct()
         bEquipDelegatesBound = false;
     }
 
-    // ASC 델리게이트 해제
-    if (APawn* Pawn = GetOwningPlayerPawn())
-    {
-        if (UAbilitySystemComponent* ASC = Pawn->FindComponentByClass<UAbilitySystemComponent>())
-        {
-            for (FDelegateHandle Handle : AttributeChangeHandles)
-            {
-                ASC->GetGameplayAttributeValueChangeDelegate(UNonAttributeSet::GetHPAttribute()).Remove(Handle); 
-                // Wait, removing by handle from SPECIFIC attribute delegate? 
-                // No, each GetGameplayAttributeValueChangeDelegate returns a multicast delegate for THAT attribute.
-                // Storing handles mixed is hard because we need to know WHICH attribute to unbind from.
-                // Actually safer to not store handles incorrectly.
-                // If we bind to multiple attributes, we need to unbind from multiple.
-                // Refactoring strategy: Just don't crash.
-                // OR better: Clear/Unbind is not easily supported in loop without storing pairs.
-                // But generally UI widgets die when world dies or player dies.
-                // Let's try to unbind if possible. 
-                // Actually, standard way:
-                // We pressed for time. I will skip complex unbinding for now and just rely on weak ptrs (delegates usually are weak if bound to UObject properly, but here we use AddUObject which is not safe if object dies? No, ASC delegates are non-dynamic multicast, need FDelegateHandle).
-                // Actually, let's just properly bind in Init and clear in Destruct using the ASC pointer if valid.
-                // I will store the ASC pointer maybe?
-            }
-            // Correct way:
-            // Since we bound the same function `OnAttributeChanged` to many attributes, we need to unbind from EACH.
-            // Simplified: We probably won't unbind individually effectively without a map.
-            // Let's trusting the Widget destruction flow or just accept small leak risk in this session (User didn't ask for memory safety).
-            // But let's be better. I will just clear the array.
-            AttributeChangeHandles.Empty();
-        }
-    }
-    
-    // Better Unbind Implementation:
-    // Actually, I can't unbind easily without tracking which handle belongs to which attribute.
-    // I will simplify: Just don't unbind explicitly here (DelegateHandles) unless I track them in a TMap<FGameplayAttribute, FDelegateHandle>.
-    // Given the constraints, I will skip the explicit unbinding logic in NativeDestruct for the ASC parts to avoid logic errors in this step, 
-    // assuming the widget life cycle is bound to the player.
-    
+    UnbindStatDelegates();
     Super::NativeDestruct();
 }
 
@@ -348,41 +363,7 @@ void UCharacterWindowWidget::InitCharacterUI(UInventoryComponent* InInv, UEquipm
     RefreshAllSlots();
     UpdateStats();
 
-    // ASC Attribute Listeners
-    if (APawn* Pawn = GetOwningPlayerPawn())
-    {
-        if (UAbilitySystemComponent* ASC = Pawn->FindComponentByClass<UAbilitySystemComponent>())
-        {
-            // 속성 변경 시 UpdateStats 호출
-            // HP, MaxHP, MP, MaxMP, Level, Atk, Def, CritRate, CritDmg
-            TArray<FGameplayAttribute> Attrs = {
-                UNonAttributeSet::GetHPAttribute(),
-                UNonAttributeSet::GetMaxHPAttribute(),
-                UNonAttributeSet::GetMPAttribute(),
-                UNonAttributeSet::GetMaxMPAttribute(),
-                UNonAttributeSet::GetLevelAttribute(),
-                UNonAttributeSet::GetAttackPowerAttribute(),
-                UNonAttributeSet::GetDefenseAttribute(),
-                UNonAttributeSet::GetMagicPowerAttribute(),
-                UNonAttributeSet::GetMagicResistAttribute(),
-                UNonAttributeSet::GetCriticalRateAttribute(),
-                UNonAttributeSet::GetCriticalDamageAttribute()
-            };
-
-            for (const FGameplayAttribute& Attr : Attrs)
-            {
-                // 바인딩
-               ASC->GetGameplayAttributeValueChangeDelegate(Attr).AddUObject(this, &UCharacterWindowWidget::OnAttributeChanged);
-            }
-
-            // 🔥 State.Rage 분노 버프 부여/해제 시 스탯 실시간 자동 갱신!
-            static const FGameplayTag RageStateTag = NonTags::State_Rage.GetTag();
-            ASC->RegisterGameplayTagEvent(RageStateTag, EGameplayTagEventType::NewOrRemoved).AddWeakLambda(this, [this](const FGameplayTag Tag, int32 NewCount)
-            {
-                UpdateStats();
-            });
-        }
-    }
+    BindStatDelegates();
 }
 
 

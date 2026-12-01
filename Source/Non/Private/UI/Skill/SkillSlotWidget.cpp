@@ -8,7 +8,9 @@
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
 #include "Skill/SkillManagerComponent.h"
+#include "Character/NonCharacterBase.h"
 #include "UI/Skill/SkillDragDropOperation.h"
+#include "UI/Skill/SkillTooltipWidget.h"
 #include "UI/Skill/SkillWindowWidget.h"
 #include "UI/UIViewportUtils.h"
 
@@ -93,7 +95,7 @@ void USkillSlotWidget::Refresh() {
     // 현재 스킬 레벨
     Lvl = SkillMgr->GetSkillLevel(Row.Id);
     bIsMaxLevel = (Lvl >= Row.MaxLevel);
-    CurPoints = SkillMgr->GetSkillPoints();
+    CurPoints = SkillMgr->GetSkillPointsForTree(Row.AllowedClass);
 
     // 레벨 텍스트
     if (Text_Level) {
@@ -111,11 +113,9 @@ void USkillSlotWidget::Refresh() {
                                      ? ESlateVisibility::Visible
                                      : ESlateVisibility::Collapsed);
 
-      if (bShouldShowButton) {
-        Btn_LevelUp->SetIsEnabled(true);
-      } else {
-        Btn_LevelUp->SetIsEnabled(false);
-      }
+      // 전투 중에는 찍을 수 없음
+      const ANonCharacterBase *OwnerChar = Cast<ANonCharacterBase>(GetOwningPlayerPawn());
+      Btn_LevelUp->SetIsEnabled(bShouldShowButton && !(OwnerChar && OwnerChar->IsInCombat()));
     }
 
     // --- 쿨타임 초기 상태 체크 ---
@@ -182,6 +182,17 @@ void USkillSlotWidget::Refresh() {
     }
   }
 
+  // 지금 들지 않은 무기의 액티브 스킬은 회색
+  if (IconImage) {
+    const bool bOtherWeapon = bHasMgr && Row.Type == ESkillType::Active && Row.AllowedClass != SkillMgr->GetJobClass();
+    IconImage->SetColorAndOpacity(bOtherWeapon ? FLinearColor(0.3f, 0.3f, 0.3f, 1.f) : FLinearColor::White);
+  }
+
+  // 보고 있는 툴팁도 갱신 (레벨업 직후 등)
+  if (SkillTooltip && IsHovered()) {
+    UpdateSkillTooltip();
+  }
+
   // === 선행 연계선 (ConnectorLine) 실시간 하이라이팅 ===
   if (ConnectorLine) {
     bool bLineActive = false;
@@ -200,6 +211,28 @@ void USkillSlotWidget::Refresh() {
       BorderLine->SetBrushColor(TargetColor);
     } else if (UImage *ImageLine = Cast<UImage>(ConnectorLine)) {
       ImageLine->SetColorAndOpacity(TargetColor);
+    }
+  }
+}
+
+void USkillSlotWidget::NativeOnMouseEnter(const FGeometry &InGeometry,
+                                          const FPointerEvent &InMouseEvent) {
+  Super::NativeOnMouseEnter(InGeometry, InMouseEvent);
+  UpdateSkillTooltip();
+}
+
+void USkillSlotWidget::UpdateSkillTooltip() {
+  if (Row.Id.IsNone()) {
+    SetToolTip(nullptr);
+    return;
+  }
+  if (!SkillTooltip) {
+    SkillTooltip = CreateWidget<USkillTooltipWidget>(this, USkillTooltipWidget::StaticClass());
+  }
+  if (SkillTooltip) {
+    SkillTooltip->SetSkill(Row, SkillMgr);
+    if (GetToolTip() != SkillTooltip) {
+      SetToolTip(SkillTooltip);
     }
   }
 }
@@ -233,11 +266,7 @@ USkillSlotWidget::NativeOnMouseButtonDown(const FGeometry &InGeometry,
   if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton) {
     // 1. Input Mode Ensure
     if (APlayerController *PC = GetOwningPlayer()) {
-      FInputModeGameAndUI Mode;
-      Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-      Mode.SetHideCursorDuringCapture(false);
-      Mode.SetWidgetToFocus(nullptr);
-      PC->SetInputMode(Mode);
+      UIViewportUtils::SetGameAndUIInput(PC);
     }
 
     // 2. Detect Drag (패시브 스킬은 퀵슬롯에 등록할 수 없으므로 드래그 시도 자체를 원천 차단)
@@ -262,6 +291,13 @@ USkillSlotWidget::NativeOnMouseButtonDown(const FGeometry &InGeometry,
 
   return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
 }
+
+// 빠른 연속 클릭의 두 번째는 더블클릭으로 온다. 처리하지 않으면 게임 화면으로 넘어간다
+FReply USkillSlotWidget::NativeOnMouseButtonDoubleClick(
+    const FGeometry &InGeometry, const FPointerEvent &InMouseEvent) {
+  return NativeOnMouseButtonDown(InGeometry, InMouseEvent);
+}
+
 void USkillSlotWidget::NativeOnDragDetected(const FGeometry &InGeometry,
                                             const FPointerEvent &InMouseEvent,
                                             UDragDropOperation *&OutOperation) {
@@ -280,6 +316,10 @@ void USkillSlotWidget::NativeOnDragDetected(const FGeometry &InGeometry,
 
   const int32 CurLevel = SkillMgr->GetSkillLevel(EffectiveId);
   if (CurLevel <= 0)
+    return;
+
+  // 지금 든 무기의 스킬만 퀵슬롯에 넣을 수 있음
+  if (Row.AllowedClass != SkillMgr->GetJobClass())
     return;
 
   // 유효한 스킬 없으면 드래그 안 함

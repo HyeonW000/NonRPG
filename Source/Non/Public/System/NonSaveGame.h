@@ -63,6 +63,10 @@ struct FQuickSlotSaveData
 
     UPROPERTY(SaveGame, BlueprintReadWrite)
     FName SkillId = NAME_None;
+
+    /** 어느 무기의 퀵슬롯인지 (NON-DIS-14). 옛 세이브에는 없는 칸이라 None으로 읽힘 → 불러올 때 스킬이 속한 무기로 옮김 */
+    UPROPERTY(SaveGame, BlueprintReadWrite)
+    EJobClass Tree = EJobClass::None;
 };
 
 /**
@@ -198,8 +202,13 @@ public:
     bool bWasInCombat = false;
 
     /* 스킬 데이터 */
+    /** 쓰지 않음: 남은 포인트는 레벨과 찍은 스킬로 계산한다 (NON-DIS-14). 옛 파일 호환용 */
     UPROPERTY(SaveGame, BlueprintReadWrite, Category = "Skill")
     int32 SkillPoints = 0;
+
+    /** 레벨과 별도로 받은 포인트 (비전서·도감, NON-DIS-4). 옛 세이브에는 없는 칸이라 0으로 읽힘 */
+    UPROPERTY(SaveGame, BlueprintReadWrite, Category = "Skill")
+    int32 BonusSkillPoints = 0;
 
     // 스킬 ID -> 레벨 매핑
     UPROPERTY(SaveGame, BlueprintReadWrite, Category = "Skill")

@@ -48,7 +48,6 @@ void UNonAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
     DOREPLIFETIME_CONDITION_NOTIFY(UNonAttributeSet, Level, COND_None, REPNOTIFY_Always);
     DOREPLIFETIME_CONDITION_NOTIFY(UNonAttributeSet, Exp, COND_None, REPNOTIFY_Always);
     DOREPLIFETIME_CONDITION_NOTIFY(UNonAttributeSet, ExpToNextLevel, COND_None, REPNOTIFY_Always);
-    DOREPLIFETIME_CONDITION_NOTIFY(UNonAttributeSet, SkillPoint, COND_None, REPNOTIFY_Always);
 }
 
 void UNonAttributeSet::OnRep_HP(const FGameplayAttributeData& OldHP) { GAMEPLAYATTRIBUTE_REPNOTIFY(UNonAttributeSet, HP, OldHP); }
@@ -72,7 +71,6 @@ void UNonAttributeSet::OnRep_SPRegen(const FGameplayAttributeData& OldValue) { G
 void UNonAttributeSet::OnRep_Level(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UNonAttributeSet, Level, OldValue); }
 void UNonAttributeSet::OnRep_Exp(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UNonAttributeSet, Exp, OldValue); }
 void UNonAttributeSet::OnRep_ExpToNextLevel(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UNonAttributeSet, ExpToNextLevel, OldValue); }
-void UNonAttributeSet::OnRep_SkillPoint(const FGameplayAttributeData& OldValue) { GAMEPLAYATTRIBUTE_REPNOTIFY(UNonAttributeSet, SkillPoint, OldValue); }
 
 
 void UNonAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data)
@@ -208,6 +206,12 @@ void UNonAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbac
                 // [Fix] 소수점 체력이 남아 UI는 0인데 캐릭터는 안 죽는 현상 방지: 1.0 미만이면 즉사 처리
                 if (NewHP > 0.0f && NewHP < 1.0f) {
                     NewHP = 0.0f;
+                }
+
+                // 끈질김(Def_P_Tenacity): 죽을 피해를 체력 1로 버팀
+                if (NewHP <= 0.f && TargetChar && TargetChar->TryTenacity())
+                {
+                    NewHP = 1.f;
                 }
 
                 SetHP(NewHP);

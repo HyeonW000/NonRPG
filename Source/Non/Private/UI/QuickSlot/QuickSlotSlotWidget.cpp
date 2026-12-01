@@ -1,4 +1,5 @@
 #include "UI/QuickSlot/QuickSlotSlotWidget.h"
+#include "UI/Skill/SkillTooltipWidget.h"
 #include "UI/QuickSlot/QuickSlotManager.h"
 #include "UI/QuickSlot/QuickSlotBarWidget.h"
 #include "UI/Skill/SkillDragDropOperation.h"
@@ -246,11 +247,7 @@ FReply UQuickSlotSlotWidget::NativeOnPreviewMouseButtonDown(const FGeometry& G, 
     {
         if (APlayerController* PC = GetOwningPlayer())
         {
-            FInputModeGameAndUI Mode;
-            Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-            Mode.SetHideCursorDuringCapture(false);
-            Mode.SetWidgetToFocus(nullptr);
-            PC->SetInputMode(Mode);
+            UIViewportUtils::SetGameAndUIInput(PC);
         }
 
         FEventReply ER = UWidgetBlueprintLibrary::DetectDragIfPressed(E, this, EKeys::LeftMouseButton);
@@ -264,6 +261,32 @@ FReply UQuickSlotSlotWidget::NativeOnPreviewMouseButtonDown(const FGeometry& G, 
         return Reply;
     }
     return Super::NativeOnPreviewMouseButtonDown(G, E);
+}
+
+void UQuickSlotSlotWidget::NativeOnMouseEnter(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+    Super::NativeOnMouseEnter(InGeometry, InMouseEvent);
+
+    const APawn* Pawn = GetOwningPlayerPawn();
+    const USkillManagerComponent* SkillMgr = Pawn ? Pawn->FindComponentByClass<USkillManagerComponent>() : nullptr;
+    const FSkillRow* Row = (SkillMgr && !AssignedSkillId.IsNone()) ? SkillMgr->FindSkillRow(AssignedSkillId) : nullptr;
+    if (!Row)
+    {
+        if (SkillTooltip)
+        {
+            SetToolTip(nullptr);
+        }
+        return;
+    }
+    if (!SkillTooltip)
+    {
+        SkillTooltip = CreateWidget<USkillTooltipWidget>(this, USkillTooltipWidget::StaticClass());
+    }
+    if (SkillTooltip)
+    {
+        SkillTooltip->SetSkill(*Row, SkillMgr, false);  // 전투 중이라 지금 레벨만
+        SetToolTip(SkillTooltip);
+    }
 }
 
 void UQuickSlotSlotWidget::NativeOnDragDetected(const FGeometry& G, const FPointerEvent& E, UDragDropOperation*& OutOperation)
@@ -410,6 +433,15 @@ bool UQuickSlotSlotWidget::NativeOnDrop(const FGeometry& G, const FDragDropEvent
         // 유효하지 않은 ID이거나 패시브 스킬인 경우 퀵슬롯 등록 거부
         if (SkillOp->SkillId.IsNone() || SkillOp->SkillType == ESkillType::Passive)
             return false;
+
+        // 지금 든 무기의 스킬만 등록
+        if (const APawn* OwnerPawn = GetOwningPlayerPawn())
+        {
+            const USkillManagerComponent* Mgr = OwnerPawn->FindComponentByClass<USkillManagerComponent>();
+            const FSkillRow* DropRow = Mgr ? Mgr->FindSkillRow(SkillOp->SkillId) : nullptr;
+            if (DropRow && DropRow->AllowedClass != Mgr->GetJobClass())
+                return false;
+        }
 
         AssignedSkillId = SkillOp->SkillId;
 
@@ -778,7 +810,6 @@ void UQuickSlotSlotWidget::UpdateSkillIconFromData()
             if (USkillManagerComponent* SkillMgr =
                 Pawn->FindComponentByClass<USkillManagerComponent>())
             {
-                if (const USkillDataAsset* DA = SkillMgr->GetDataAsset())
                 {
                     // [New] 콤보 연계 대기 상태이면 자동으로 다음 연계 스킬 아이콘으로 스위칭하여 표시합니다!
                     FName SkillToShow = SkillMgr->GetActiveComboSkillId(AssignedSkillId);
@@ -789,7 +820,7 @@ void UQuickSlotSlotWidget::UpdateSkillIconFromData()
                         SkillToShow = AssignedSkillId;
                     }
                     
-                    if (const FSkillRow* Row = DA->Skills.Find(SkillToShow))
+                    if (const FSkillRow* Row = SkillMgr->FindSkillRow(SkillToShow))
                     {
                         if (!Row->Icon.IsNull())
                         {
@@ -828,10 +859,9 @@ void UQuickSlotSlotWidget::UpdateSkillIconFromData()
         {
             if (USkillManagerComponent* SkillMgr = Pawn->FindComponentByClass<USkillManagerComponent>())
             {
-                if (const USkillDataAsset* DA = SkillMgr->GetDataAsset())
                 {
                     FName SkillToShow = SkillMgr->GetActiveComboSkillId(AssignedSkillId);
-                    if (const FSkillRow* Row = DA->Skills.Find(SkillToShow))
+                    if (const FSkillRow* Row = SkillMgr->FindSkillRow(SkillToShow))
                     {
                         // 🌟 [직업 공통] 무기 미장착, 쿨타임, 자원 부족, 분노/연계 조건 미달 시 모두 어둡게 처리!
                         if (!SkillMgr->CanActivateSkillNow(SkillToShow))

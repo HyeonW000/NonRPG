@@ -103,6 +103,25 @@ public:
 protected:
     virtual void BeginPlay() override;
 
+    /** 무기를 바꾸면 그 무기의 퀵슬롯으로 (NON-DIS-14) */
+    UFUNCTION() void OnTreeChanged(EJobClass NewTree);
+
+    /** 퀵슬롯 한 벌 (무기 하나) */
+    struct FQuickSlotSet
+    {
+        TArray<FQuickSlotEntry> Slots;
+        TArray<FName> SkillIds;
+    };
+
+    /** 지금 무기가 아닌 무기들의 퀵슬롯 */
+    TMap<EJobClass, FQuickSlotSet> StoredSets;
+    EJobClass CurrentTree = EJobClass::None;
+
+    class USkillManagerComponent* GetSkillManager() const;
+    FQuickSlotSet MakeEmptySet() const;
+    void SwitchToTree(EJobClass NewTree);
+    void BroadcastAll();
+
     UInventoryItem* FindItemByInstance(UInventoryComponent* Inv, const FGuid& InstanceId) const;
 
     // 인벤토리 변경을 감지해 고스트/재바인딩 반영

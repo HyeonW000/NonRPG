@@ -80,10 +80,21 @@ protected:
   void ClearCooldownUI();
   void UpdateCooldownTick();
 
+  // 마우스를 올리면 스킬 툴팁
+  virtual void NativeOnMouseEnter(const FGeometry &InGeometry,
+                                  const FPointerEvent &InMouseEvent) override;
+  UFUNCTION(BlueprintCallable, Category = "Skill")
+  void UpdateSkillTooltip();
+
+  UPROPERTY() TObjectPtr<class USkillTooltipWidget> SkillTooltip;
+
   // Drag Drop 및 Mouse Button 처리
   virtual FReply
   NativeOnMouseButtonDown(const FGeometry &InGeometry,
                           const FPointerEvent &InMouseEvent) override;
+  virtual FReply
+  NativeOnMouseButtonDoubleClick(const FGeometry &InGeometry,
+                                 const FPointerEvent &InMouseEvent) override;
   virtual void NativeOnDragDetected(const FGeometry &InGeometry,
                                     const FPointerEvent &InMouseEvent,
                                     UDragDropOperation *&OutOperation) override;

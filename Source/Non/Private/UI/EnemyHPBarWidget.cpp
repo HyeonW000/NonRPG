@@ -58,6 +58,12 @@ void UEnemyHPBarWidget::SetBarColors(FLinearColor InFill, FLinearColor InBackgro
     ApplyStyle();
 }
 
+void UEnemyHPBarWidget::SetWeakened(bool bWeakened)
+{
+    BuildIfNeeded();
+    if (Bar) Bar->SetFillColorAndOpacity(bWeakened ? WeakenedColor : FillColor);
+}
+
 void UEnemyHPBarWidget::SetHP(float Current, float Max)
 {
     BuildIfNeeded();

@@ -128,15 +128,7 @@ void UGA_SkillBase::ActivateAbility(
         return;
     }
 
-    // DataAsset / SkillRow 가져오기
-    USkillDataAsset* DA = SkillMgr->GetDataAsset();
-    if (!DA)
-    {
-        EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
-        return;
-    }
-
-    const FSkillRow* Row = DA->Skills.Find(SkillId);
+    const FSkillRow* Row = SkillMgr->FindSkillRow(SkillId);
     if (!Row)
     {
         EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
@@ -190,6 +182,15 @@ void UGA_SkillBase::ActivateAbility(
         CurrentDamageScale = Row->Combat.LevelScalars[CurrentSkillLevel - 1];
     }
 
+    // 반격(Def_P_Counter): 패링 뒤 다음 공격 스킬 피해 증가 (서버)
+    if (OwnerActor->HasAuthority() && Row->Combat.Montage && !Row->Buff.bHasBuff)
+    {
+        if (ANonCharacterBase* CounterChar = Cast<ANonCharacterBase>(ActorInfo->AvatarActor.Get()))
+        {
+            CurrentDamageScale *= CounterChar->ConsumeCounterMultiplier();
+        }
+    }
+
     // [New] 레벨별 스턴 시간 데이터가 있다면 가져오기
     if (Row->StatusEffect.StunDurations.IsValidIndex(CurrentSkillLevel - 1))
     {
@@ -225,6 +226,13 @@ void UGA_SkillBase::ActivateAbility(
             NonChar->SetLastSkillDamageScale(CurrentDamageScale);
             NonChar->SetLastSkillGroggy(Row->Combat.GroggyAmount); // 보스 그로기 누적량 (타격 1회당)
             NonChar->SetLastSkillThreat(Row->Combat.ThreatMultiplier); // 어그로 배율
+            {
+                const FSkillStatusEffectInfo& Status = Row->StatusEffect;
+                const bool bAttackDown = Status.bHasAttackDown && Status.AttackDownRatios.IsValidIndex(CurrentSkillLevel - 1);
+                NonChar->SetLastSkillAttackDown(
+                    bAttackDown ? Status.AttackDownRatios[CurrentSkillLevel - 1] : 0.f,
+                    Status.AttackDownDurations.IsValidIndex(CurrentSkillLevel - 1) ? Status.AttackDownDurations[CurrentSkillLevel - 1] : 5.f);
+            }
             NonChar->SetLastSkillLevel(CurrentSkillLevel); // [New] 레벨 저장
             NonChar->SetLastSkillStunDuration(CurrentStunDuration); // [New] 스턴 시간 저장
             NonChar->SetLastSkillStatusEffectDuration(CurrentStatusEffectDuration); // [New] 상태이상 시간 저장
@@ -396,7 +404,19 @@ void UGA_SkillBase::ActivateAbility(
                     {
                         if (UAbilitySystemComponent* AllyASC = AllyChar->GetAbilitySystemComponent())
                         {
-                            AllyASC->ApplyGameplayEffectSpecToSelf(*SpecHandle.Data.Get());
+                            if (CachedRow->Buff.AllyBuffEffect)
+                            {
+                                FGameplayEffectSpecHandle AllySpec = ASC->MakeOutgoingSpec(CachedRow->Buff.AllyBuffEffect, CurrentSkillLevel, Ctx);
+                                if (AllySpec.IsValid())
+                                {
+                                    AllySpec.Data->SetDuration(FinalBuffDuration, /*bLockDuration=*/true);
+                                    AllyASC->ApplyGameplayEffectSpecToSelf(*AllySpec.Data.Get());
+                                }
+                            }
+                            else
+                            {
+                                AllyASC->ApplyGameplayEffectSpecToSelf(*SpecHandle.Data.Get());
+                            }
 
                             // 아군 화면 HUD에도 버프 표시
                             if (UNonUIManagerComponent* AllyUIMgr = AllyChar->FindComponentByClass<UNonUIManagerComponent>())
@@ -442,6 +462,8 @@ void UGA_SkillBase::ActivateAbility(
             }
         }
     }
+
+    OnSkillCommitted();
 
     if (CachedRow->Casting.CastTime > 0.f && CachedRow->Casting.CastingMontage)
     {

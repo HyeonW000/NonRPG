@@ -28,7 +28,7 @@ public:
 
     // 몽타주 내팽개치는 시점에 호출하여 유저를 손 소켓에서 분리(Detach)하고 던지는 함수
     UFUNCTION(BlueprintCallable, Category = "Boss|Grab")
-    void ReleaseGrabbedVictim();
+    void ReleaseGrabbedVictim(bool bDealDamage = true);
 
 protected:
     virtual void OnMontageEnded() override;
@@ -67,6 +67,7 @@ protected:
     float GrabCheckHeightOffset = 50.0f;
 
     // 잡기 성공 시 플레이어에게 적용할 데미지 GameplayEffect
+    // (비어 있으면 보스 공격력 x 보스 데이터의 잡기 DamageScale로 피해. 끊긴 잡기는 피해 없음)
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Grab")
     TSubclassOf<UGameplayEffect> GrabDamageEffectClass;
 

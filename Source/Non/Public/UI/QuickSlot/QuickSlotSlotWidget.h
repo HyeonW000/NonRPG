@@ -63,6 +63,12 @@ protected:
 protected:
     virtual void NativeConstruct() override;
     virtual void NativeDestruct() override;
+    // 스킬이 들어 있으면 스킬 툴팁
+    virtual void NativeOnMouseEnter(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+
+    UPROPERTY()
+    TObjectPtr<class USkillTooltipWidget> SkillTooltip;
+
     virtual FReply NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
     virtual void   NativeOnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, UDragDropOperation*& OutOperation) override;
     virtual bool   NativeOnDragOver(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation) override;

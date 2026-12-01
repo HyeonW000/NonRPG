@@ -8,6 +8,7 @@
   * 액티브 구성 권장: 주력 딜 2~3 / 기동·회피 1 / 유틸·CC 1~2 / 자가 회복·생존 1 / 궁극기 1
 * 모든 클래스는 전투 중 자가 회복/피해 흡수 수단 1개 이상 필수 (Architecture 3장).
 * 연계 스킬 유예시간: 2~3초 (Combat.ChainReady).
+* [v3.22] "클래스"는 무기 트리를 뜻한다 (방패·대검·석장·부적). 누구나 모든 트리의 스킬을 배울 수 있고, 패시브는 그 무기를 들었을 때만 작동한다. 패시브 슬롯은 없다.
 * 무기 조건: 모든 클래스 스킬은 RequiredWeaponTags를 가짐. 조건 무기를 들지 않으면 아이콘 회색 + 발동 불가. 각 클래스 표는 섹션 제목의 "기본 무기"를 적용하고, 다른 경우만 Notes에 기재.
   * 긴급 회피기(ComboBreaker)도 무기 조건 적용.
   * 예외(무기 조건 없음): 순수 자기 버프로 지정한 스킬만 (Notes에 "무기 무관" 표기).
@@ -63,18 +64,22 @@
 ### 2.1 디펜더 (Defender) — 탱커 / 주 자원 기력 / 기본 무기 Weapon.Type.Sword + Weapon.Type.Shield
 | SkillId | Name | Type | Role | Delivery | DamageType | Coefficient | Cost | Cooldown | CCTag / Duration | GroggyBuildup | ThreatMultiplier | ChainNext | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Def_A_ShieldBash | 방패 밀치기 | Active | Aggro/CC | Melee | Physical | | | | | | 4.0 | | 적중 시 보너스 어그로 |
+| Def_A_ShieldBash | 방패 밀치기 | Active | Aggro/CC | Melee | Physical | 1.0 / 1.15 / 1.3 / 1.45 / 1.6 | 15 기력 | 8 (레벨당 -0.5) | 강한 경직 | 8 | 4.0 | Def_A_ShieldSlash | 구현 2026-12-01. 최대 5. 모션 임시(방패 돌진을 제자리로) |
+| Def_A_ShieldSlash | 밀쳐 베기 | Active | Damage | Melee | Physical | 1.6 / 1.8 / 2.0 / 2.2 / 2.4 | 15 기력 | 2 | | 4 | 2.0 | | 구현 2026-12-01. 최대 5. 방패 밀치기 다음에만, 선행 방패 밀치기 1. 모션 임시(평타 3타) |
 | Def_A_ShieldDash | 방패 돌진 | Active | Mobility/CC | Melee | Physical | 1.2 / 1.4 / 1.6 | 20 / 19 / 18 기력 | 12 / 11 / 10 | Stun / 1.0 / 1.2 / 1.5 | 10 | 3.0 | | 구현 2026-12-01. 검방패 필요. 보스는 기절 없이 그로기만 |
-| Def_A_GiantShield | 거대 수호의 방패 | Active | Buff | Self | None | | | | | | | | 등 뒤 State.SafeZone, 이동 차단 |
-| Def_A_EarthJudgment | 대지의 심판 | Active | Aggro | Self | Physical | | | 12 | | | | | 도발 10m, 5초 고정 (Taunt 칸, 기능 구현됨 / 몽타주 대기) |
-| Def_A_TauntingShout | 도발의 외침 | Active | Aggro | Self | None | | | 12 | | | | | 도발 10m, 5초 고정 (Taunt 칸, 기능 구현됨 / 몽타주 대기) |
-| Def_A_IronStance | 철벽 자세 | Active | Sustain | Self | None | | | | | | | | 막아낸 피해 일부 HP 회복 [제안] |
-| Def_A_Neutralize | 무력화 | Active | CC | Melee | Physical | | | | | | 4.0 | | 적중 시 보너스 어그로 + 그로기 |
-| Def_A_Intercept | 가로채기 | Active | Aggro | Melee | None | | | | | | | | 신규: 아군 앞으로 돌진해 대신 막음 |
-| Def_CB_ShieldBastion | 방패 장벽 전개 | ComboBreaker | Sustain | Self | None | | | | Knockback / | | | | 3초 가드 100%. 모션: Architecture 3.6 |
-| Def_P_PlateMastery | 판금 마스터리 | Passive | Buff | | | | | | | | | | 판금 3부위 이상 시 장점 +10%, 단점 50% 완화 [제안] |
-| Def_P_GuardSuccess | (패시브) | Passive | | | | | | | | | | | Buff.Passive.Defender.GuardSuccess |
-| Def_A_[TBD] | [TBD] | Ultimate | | | | | | | | | | | |
+| Def_A_GiantShield | 거대 수호의 방패 | Active | Buff | Self | None | | 25 기력 | 25 / 23 / 21 | | | | | 구현 2026-12-01. 최대 3. 4 / 5 / 6초 제자리, 앞에서 오는 피해와 등 뒤 6m 좌우 60도 아군 피해 50 / 60 / 70% 감소. 회피하면 끝. 모션 없음 |
+| Def_A_EarthJudgment | 대지의 심판 | Active | CC | Self | Physical | 1.4 / 1.6 / 1.8 / 2.0 / 2.2 | 25 기력 | 16 (레벨당 -0.5) | Knockdown / | 15 | 2.0 | | 구현 2026-12-01. 최대 5. 주변 5m. 모션 임시(평타 4타) |
+| Def_A_TauntingShout | 도발의 외침 | Active | Aggro | Self | None | | 15 기력 | 14 / 13 / 12 | | | | | 구현 2026-12-01. 최대 3. 도발 10m, 5 / 5.5 / 6초. 몽타주 없음(즉시) |
+| Def_A_IronStance | 철벽 자세 | Active | Sustain | Self | None | | 20 기력 | 30 / 28 / 26 | | | | | 구현 2026-12-01. 최대 3. 6초, 막아낸 피해의 30 / 40 / 50% 회복(한 번에 최대 체력 10%). 몽타주 없음(즉시) |
+| Def_A_Neutralize | 무력화 | Active | Debuff | Melee | Physical | 1.3 / 1.5 / 1.7 | 20 기력 | 18 / 17 / 16 | | 25 | 4.0 | | 구현 2026-12-01. 최대 3. 적 공격력 10 / 15 / 20% 감소 5초(보스 포함). 모션 임시(평타 4타) |
+| Def_A_Intercept | 가로채기 | Active | Utility | Melee | None | | 20 기력 | 20 / 18 / 16 | | | | | 구현 2026-12-01. 최대 3. 12m 안 가장 가까운 아군 앞으로 0.25초 만에 이동, 3 / 3.5 / 4초 피해 절반을 대신 받음, 그 아군을 노리던 적 도발. 혼자면 사용 불가. 모션 임시 |
+| Def_CB_ShieldBastion | 방패 장벽 전개 | ComboBreaker | Sustain | Self | None | | 30 기력 | 60 / 55 / 50 | Knockback / | | | | 구현 2026-12-01. 최대 3. 넘어짐·경직·기절 중 사용, 0.5초 무적, 4m 밀쳐 냄(보스 제외), 3 / 3.5 / 4초 앞 공격 모두 막음. 모션 임시(패링) |
+| Def_P_ShieldMastery | 방패 숙련 | Passive | Sustain | | | | | | | | | | 구현 2026-12-01. 최대 5. 최대 체력 +2 / 4 / 6 / 8 / 10% |
+| Def_P_ParryMastery | 패링 숙련 | Passive | | | | | | | | | | | 구현 2026-12-01. 최대 3. 패링 시간 +0.03 / 0.06 / 0.1초, 보스 패링 그로기 +10 / 20 / 30% |
+| Def_P_Steadfast | 굳건함 | Passive | | | | | | | | | | | 구현 2026-12-01. 최대 3. 가드 기력 소모 -10 / 20 / 30% |
+| Def_P_Counter | 반격 | Passive | | | | | | | | | | | 구현 2026-12-01. 최대 3. 패링 후 3초 안의 다음 공격 스킬 피해 +20 / 35 / 50% |
+| Def_P_Tenacity | 끈질김 | Passive | | | | | | | | | | | 구현 2026-12-01. 최대 1. 죽을 피해를 체력 1로 버티고 1초 무적 (쿨 5분) |
+| Def_A_LastStand | 불퇴 (가칭) | Ultimate | Sustain/Aggro | Self | None | | 40 기력 | 120 / 110 / 100 | | | | | 구현 2026-12-01. 최대 3, 20레벨부터. 8 / 9 / 10초 받는 피해 50% 감소(10m 아군 20%), 10m 도발 5초. 모션 없음 |
 
 ### 2.2 버서커 (Berserker) — 근접 딜러 / 주 자원 기력(일부 체력) / 기본 무기 Weapon.Type.GreatSword
 | SkillId | Name | Type | Role | Delivery | DamageType | Coefficient | Cost | Cooldown | CCTag / Duration | GroggyBuildup | ThreatMultiplier | ChainNext | Notes |
@@ -96,7 +101,7 @@
 | Ber_P_Rage | 분노 | Passive | | | | | | | | | | | 구현됨. 타격 누적 또는 격노로 분노 돌입, 15초 치명타 +10% |
 | Ber_P_RageMastery | 분노 숙련 | Passive | | | | | | | | | | | 구현됨. 분노에 필요한 적중 횟수 감소 |
 | Ber_P_RageDuration | 지속적 분노 | Passive | | | | | | | | | | | 구현됨. 분노 시간 +5 / +10초 |
-| Ber_P_WeaponMastery | 무기 숙련 | Passive | | | | | | | | | | | 구현됨. 물리 공격력 +2 / 4 / 6 / 8 / 10% (어떤 무기를 들어도 적용) |
+| Ber_P_WeaponMastery | 무기 숙련 | Passive | | | | | | | | | | | 구현됨. 물리 공격력 +2 / 4 / 6 / 8 / 10% (대검을 들었을 때만) |
 
 ### 2.3 어쌔신 (Assassin) — 근접 딜러 / 주 자원 기력 / 기본 무기 Weapon.Type.Dagger
 | SkillId | Name | Type | Role | Delivery | DamageType | Coefficient | Cost | Cooldown | CCTag / Duration | GroggyBuildup | ThreatMultiplier | ChainNext | Notes |
@@ -110,7 +115,7 @@
 | Asn_CB_ShadowSlip | 그림자 소멸 | ComboBreaker | Mobility | Self | None | | | | | | | | 공격자 배후 순간이동 |
 | Asn_P_ShadowClone | (패시브) | Passive | | | | | | | | | | | Buff.Passive.Assassin.ShadowClone |
 
-### 2.4 소서러 (Sorcerer) — 원거리 딜러 / 주 자원 법력 / 기본 무기 Weapon.Type.Talisman (부적)
+### 2.4 소서러 (Sorcerer) — 원거리 딜러 / 주 자원 도력 / 기본 무기 Weapon.Type.Talisman (부적)
 | SkillId | Name | Type | Role | Delivery | DamageType | Coefficient | Cost | Cooldown | CCTag / Duration | GroggyBuildup | ThreatMultiplier | ChainNext | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Sor_A_FireArrow | 화염 화살 | Active | Damage | A | Magical | | | | | | | | Element.Fire |
@@ -136,7 +141,7 @@
 | Arc_P_WeakPointLock | (패시브) | Passive | | | | | | | | | | | Buff.Passive.Archer.WeakPointLock |
 | Arc_P_NaturesBreath | 자연의 숨결 | Passive | Sustain | | | | | | | | | | 5초 지속 재생 [제안] |
 
-### 2.6 클레릭 (Cleric) — 힐러/지원 / 주 자원 법력 / 기본 무기 Weapon.Type.Staff (석장)
+### 2.6 클레릭 (Cleric) — 힐러/지원 / 주 자원 도력 / 기본 무기 Weapon.Type.Staff (석장)
 | SkillId | Name | Type | Role | Delivery | DamageType | Coefficient | Cost | Cooldown | CCTag / Duration | GroggyBuildup | ThreatMultiplier | ChainNext | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Clr_A_Heal | 치유 | Active | Heal | Self | None | | | | | | | | 자신 중심 범위힐 |

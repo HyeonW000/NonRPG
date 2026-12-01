@@ -82,13 +82,7 @@ void UGA_GroundTarget::ActivateAbility(
     return;
   }
 
-  USkillDataAsset *DA = SkillMgr->GetDataAsset();
-  if (!DA) {
-    EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
-    return;
-  }
-
-  CachedRow = DA->Skills.Find(SkillId);
+  CachedRow = SkillMgr->FindSkillRow(SkillId);
   if (!CachedRow || !CachedRow->Casting.bIsGroundTarget) {
     EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
     return;
@@ -110,6 +104,7 @@ void UGA_GroundTarget::ActivateAbility(
     NC->SetLastSkillDamageScale(CurrentDamageScale);
     NC->SetLastSkillGroggy(CachedRow->Combat.GroggyAmount);
     NC->SetLastSkillThreat(CachedRow->Combat.ThreatMultiplier);
+    NC->SetLastSkillAttackDown(0.f, 0.f);
     NC->SetLastSkillLevel(CurrentSkillLevel);
     NC->SetLastSkillStunDuration(StunDuration);
     NC->SetLastSkillSpawnClass(CachedRow->Casting.ProjectileClass);

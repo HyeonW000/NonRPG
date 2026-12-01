@@ -460,6 +460,7 @@ EBTNodeResult::Type UBTTask_EnemySkill::TryActivateSkill(UBehaviorTreeComponent&
 
                 // 보스 개별 스킬 쿨타임 등록
                 Boss->SetBossSkillCooldown(ChosenSkill.SkillName, ChosenSkill.Cooldown);
+                Boss->CurrentSkillDamageScale = ChosenSkill.DamageScale;
 
                 // 카테고리별 공용 쿨타임 타이머 트리거
                 const bool bIsRangeSkill = CategoryTag.IsValid() && (

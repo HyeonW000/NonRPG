@@ -139,10 +139,7 @@ void ANonGameMode::SpawnPlayerWithData(APlayerController *PC, const FNonSpawnCha
         }
 
         Char->InitCharacterData(StartJob, 1);
-        if (USkillManagerComponent *SkillMgr = Char->FindComponentByClass<USkillManagerComponent>()) {
-          SkillMgr->SetSkillPoints(USkillManagerComponent::StartSkillPoints);  // 새 캐릭터는 스킬 포인트 1개로 시작
-        }
-
+        Char->GiveStartingWeapons(true);
         FString SpawnName = TEXT("플레이어");
         if (ANonPlayerController* NonPC = Cast<ANonPlayerController>(PC)) {
           SpawnName = NonPC->GetPlayerNickname();

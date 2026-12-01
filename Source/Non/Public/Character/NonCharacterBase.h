@@ -180,6 +180,9 @@ public:
 
   UFUNCTION(BlueprintCallable, Category = "Level") void GainExp(float Amount);
 
+  /** 레벨표에 다음 레벨이 없으면 true (만렙 30, NON-DIS-4) */
+  UFUNCTION(BlueprintPure, Category = "Level") bool IsMaxLevel() const;
+
   // [New] 강제 레벨 설정 및 스탯 갱신 (저장 로드용)
   void SetLevelAndRefreshStats(int32 NewLevel);
   // [New] 캐릭터 전체 초기화 (직업 변경 + 능력치 재설정)
@@ -426,6 +429,16 @@ public:
 
   // [New] 장비 초기화 함수
   void EquipStartingItemsForJob(EJobClass Job);
+
+  // 새 캐릭터의 시작 무기 (NON-DIS-14): 들고 시작하는 무기와 가방에 넣어 주는 무기 (아이템 ID)
+  UPROPERTY(EditDefaultsOnly, Category = "Starting Items")
+  FName StartingWeaponId = FName(TEXT("SwordShield_Iron"));
+
+  UPROPERTY(EditDefaultsOnly, Category = "Starting Items")
+  TArray<FName> StartingBagWeaponIds = {FName(TEXT("GreatSword_Bronze"))};
+
+  /** 서버: 시작 무기를 준다 (새 캐릭터, 생성 화면 미리 보기). bWithBag = 가방 무기도 */
+  void GiveStartingWeapons(bool bWithBag);
 
   // Jump
   virtual void Jump() override;
@@ -776,6 +789,37 @@ public:
   float CachedSkillThreat = 1.f;
   void SetLastSkillThreat(float InMultiplier) { CachedSkillThreat = FMath::Max(0.f, InMultiplier); }
   float GetLastSkillThreat() const { return CachedSkillThreat; }
+
+  // ── 방패 트리 2차 (서버) ──
+  /** 반격: 패링 뒤 다음 공격 스킬 배율 (없으면 1). 한 번 쓰면 사라짐 */
+  float ConsumeCounterMultiplier();
+  /** 끈질김: 죽을 피해를 체력 1로 버팀. 쓸 수 있으면 true를 돌려주고 쿨타임 시작 */
+  bool TryTenacity();
+  /** 가로채기: Protector가 이 캐릭터의 피해 일부를 대신 받음 */
+  void SetInterceptor(ANonCharacterBase *Protector, float Ratio, float Duration);
+  /** 가로챈 피해를 받음 (피격 모션·가드 없이 체력만) */
+  void TakeRedirectedDamage(float Amount, AActor *DamageInstigator);
+
+private:
+  /** 거대 수호의 방패, 불퇴, 가로채기로 받는 피해를 바꿈 */
+  float ModifyIncomingDamage(float Amount, AActor *DamageInstigator, bool bFrontalHit);
+
+  float CounterUntil = -1.f;
+  float TenacityReadyAt = -1.f;
+  TWeakObjectPtr<ANonCharacterBase> Interceptor;
+  float InterceptRatio = 0.f;
+  float InterceptUntil = -1.f;
+
+public:
+  // 공격력 감소 (현재 스킬이 적중하면 적에게 검, 비율 0이면 없음). 평타 시작 시 0으로 초기화
+  float CachedSkillAttackDownRatio = 0.f;
+  float CachedSkillAttackDownDuration = 0.f;
+  void SetLastSkillAttackDown(float InRatio, float InDuration) {
+    CachedSkillAttackDownRatio = InRatio;
+    CachedSkillAttackDownDuration = InDuration;
+  }
+  float GetLastSkillAttackDownRatio() const { return CachedSkillAttackDownRatio; }
+  float GetLastSkillAttackDownDuration() const { return CachedSkillAttackDownDuration; }
 
   // 무기 판정(ANS_HitTrace) 서브스텝용: 직전 프레임의 칼날 위치
   bool bHitTraceHasLast = false;

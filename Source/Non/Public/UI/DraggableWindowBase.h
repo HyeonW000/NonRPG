@@ -62,8 +62,6 @@ public:
 protected:
     virtual void NativeConstruct() override;
 
-    virtual void NativeOnMouseEnter(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
-    virtual void NativeOnMouseLeave(const FPointerEvent& InMouseEvent) override;
 
     virtual FReply NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
     virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
@@ -88,4 +86,13 @@ private:
     FVector2D DragStartMousePos = FVector2D::ZeroVector;
     FVector2D DragStartWindowPos = FVector2D::ZeroVector;
     FVector2D LastWindowPos = FVector2D(-1.f, -1.f);
+    bool bPosLoaded = false;
+    FVector2D LastViewSize = FVector2D::ZeroVector;   // 바뀌면 창을 화면 안으로 다시 맞춤
+
+    /** 끝낸 드래그의 위치를 저장 (이 PC의 사용자 설정, 창 클래스마다 하나) */
+    void EndDrag();
+    void LoadWindowPos();
+    FVector2D GetViewSize() const;
+    void ApplyWindowPos(const FVector2D& Pos);
+    FVector2D ClampPos(const FVector2D& Pos, const FGeometry& Geometry) const;
 };

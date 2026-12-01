@@ -2,6 +2,8 @@
 #include "Combat/NonThreatComponent.h"
 #include "Core/NonGameplayTags.h"
 #include "Ability/GA_ComboBase.h"
+#include "Ability/GE_SkillEffects.h"
+#include "EngineUtils.h"
 #include "Ability/NonAbilitySystemComponent.h"
 #include "Ability/NonAttributeSet.h"
 #include "AbilitySystemComponent.h"
@@ -330,9 +332,6 @@ void ANonCharacterBase::BeginPlay() {
             AttributeSet->GetExpAttribute())
         .AddLambda([this](const FOnAttributeChangeData &Data) {
           if (IsLocallyControlled() && UIManagerComponent) {
-            if (Data.NewValue >= AttributeSet->GetExpToNextLevel()) {
-              LevelUp();
-            }
             UIManagerComponent->UpdateEXP(Data.NewValue,
                                      AttributeSet->GetExpToNextLevel());
           }
@@ -401,7 +400,6 @@ void ANonCharacterBase::BeginPlay() {
   // 2) 서버 전용: 직업/포인트 설정 (Replicated)
   if (HasAuthority() && SkillMgr) {
     SkillMgr->SetJobClass(DefaultJobClass);
-    SkillMgr->AddSkillPoints(0);
   }
 
   // 세이브 적용은 입장할 때 서버가 ApplySpawnSaveData로 한다 (ANonGameMode::SpawnPlayerWithData)
@@ -528,6 +526,10 @@ void ANonCharacterBase::SetArmed(bool bNewArmed) {
 }
 
 void ANonCharacterBase::HandleEquipmentEquippedForCasting(EEquipmentSlot Slot, UInventoryItem * /*Item*/) {
+  // 주무기가 바뀌면 그 무기의 스킬트리로 (서버, 본인 화면에는 복제)
+  if (Slot == EEquipmentSlot::WeaponMain && SkillMgr) {
+    SkillMgr->UpdateTreeFromEquipment();
+  }
   if (Slot == EEquipmentSlot::WeaponMain || Slot == EEquipmentSlot::WeaponSub) {
     CancelCastingForWeaponChange();
   }
@@ -677,6 +679,11 @@ bool ANonCharacterBase::TryAutoDrawWeapon() {
 void ANonCharacterBase::MoveInput(const FInputActionValue &Value) {
   // 대화 중이거나 상점 UI가 활성화된 상황에서만 이동을 차단합니다 (일반 인벤토리 오픈 시에는 차단하지 않습니다).
   if (bIsDialogueCameraActive || (UIManagerComponent && UIManagerComponent->IsMerchantShopOpen())) {
+      return;
+  }
+
+  // 거대 수호의 방패: 제자리 고정
+  if (AbilitySystemComponent && AbilitySystemComponent->HasMatchingGameplayTag(NonTags::State_Buff_GiantShield.GetTag())) {
       return;
   }
 
@@ -1638,9 +1645,9 @@ void ANonCharacterBase::LevelUp() {
   int32 NewLevel = CurrentLevel + 1;
 
   FLevelData *NewData = LevelDataTable->FindRow<FLevelData>(
-      *FString::FromInt(NewLevel), TEXT(""));
+      *FString::FromInt(NewLevel), TEXT(""), /*bWarnIfRowMissing*/ false);
   if (!NewData) {
-    return;
+    return; // 최고 레벨
   }
 
   FGameplayEffectContextHandle Context;
@@ -1672,22 +1679,12 @@ void ANonCharacterBase::LevelUp() {
     AbilitySystemComponent->SetNumericAttributeBase(
         AttributeSet->GetMPAttribute(), AttributeSet->GetMaxMP());
 
-    // ── 스킬 포인트(어트리뷰트 기반). 스탯은 찍지 않음 [확정 v3.18] ──
-    // (생략: DataAccess를 통해 포인트 지급 로직 추가 가능)
+    // 스킬 포인트는 레벨로 계산한다 (USkillManagerComponent::GetSkillPointsForTree). 스탯은 찍지 않음 [확정 v3.18]
 
     // 레벨업 직후 저장: 세이브는 이 캐릭터 주인의 PC에 있으므로 그 PC에 저장 요청
     // (예전엔 서버에서 SaveGame을 불러 방장 세이브만 저장되던 문제)
     if (ANonPlayerController *OwnerPC = Cast<ANonPlayerController>(GetController())) {
       OwnerPC->ClientRequestSave();
-    }
-    float CurrentSkill = AttributeSet->GetSkillPoint();
-    AbilitySystemComponent->SetNumericAttributeBase(
-        AttributeSet->GetSkillPointAttribute(), CurrentSkill + 5.f);
-
-    // ── 스킬 매니저 쪽 스킬 포인트(스킬트리용) ──
-    if (SkillMgr) {
-      // 레벨업당 스킬포인트
-      SkillMgr->AddSkillPoints(5);
     }
     // [Fix] HUD 갱신 (로컬 플레이어만)
    
@@ -1701,8 +1698,19 @@ void ANonCharacterBase::LevelUp() {
   }
 }
 
+bool ANonCharacterBase::IsMaxLevel() const {
+  if (!LevelDataTable || !AttributeSet)
+    return false;
+  const int32 NextLevel = static_cast<int32>(AttributeSet->GetLevel()) + 1;
+  return LevelDataTable->FindRow<FLevelData>(*FString::FromInt(NextLevel), TEXT(""),
+                                             /*bWarnIfRowMissing*/ false) == nullptr;
+}
+
 void ANonCharacterBase::GainExp(float Amount) {
-  if (AbilitySystemComponent && AttributeSet) {
+  if (AbilitySystemComponent && AttributeSet && HasAuthority()) {
+    if (IsMaxLevel()) {
+      return; // 최고 레벨: 경험치를 더 받지 않음
+    }
     float CurrentExp = AttributeSet->GetExp();
     float MaxExp = AttributeSet->GetExpToNextLevel();
     float NewExp = CurrentExp + Amount;
@@ -1712,6 +1720,10 @@ void ANonCharacterBase::GainExp(float Amount) {
 
       NewExp -= MaxExp;
       LevelUp();
+      if (IsMaxLevel()) {
+        NewExp = 0.f;
+        break;
+      }
       MaxExp = AttributeSet->GetExpToNextLevel();
       if (MaxExp <= 0.f)
         break;
@@ -1978,6 +1990,11 @@ void ANonCharacterBase::ApplyDamageAt(float Amount, AActor *DamageInstigator,
     }
   }
 
+  // 무력화된 적의 공격은 약해짐 (Def_A_Neutralize)
+  if (const AEnemyCharacter *WeakenedEnemy = Cast<AEnemyCharacter>(DamageInstigator)) {
+    Amount *= WeakenedEnemy->GetOutgoingDamageScale();
+  }
+
   // 0 이하 무시
   if (Amount <= 0.f)
     return;
@@ -2013,6 +2030,21 @@ void ANonCharacterBase::ApplyDamageAt(float Amount, AActor *DamageInstigator,
       }
   }
 
+  // 방패 장벽 전개: 앞에서 오는 공격은 모두 막음
+  if (bFrontalHit && AbilitySystemComponent &&
+      AbilitySystemComponent->HasMatchingGameplayTag(NonTags::State_Buff_Bastion.GetTag())) {
+    if (HasAuthority()) {
+      Multicast_SpawnImmuneText(WorldLocation);
+      if (AEnemyCharacter *BlockedEnemy = Cast<AEnemyCharacter>(DamageInstigator)) {
+        BlockedEnemy->GetThreatComponent()->AddReceivedThreat(this, Amount);
+      }
+    }
+    return;
+  }
+
+  // 받는 피해 변화 (거대 수호의 방패, 불퇴, 가로채기)
+  Amount = ModifyIncomingDamage(Amount, DamageInstigator, bFrontalHit);
+
   // 🛡️ 최근 피격 태그 저장 (GA_HitReaction 이 꺼내어 쓸 용도)
   LastHitReactionTag = FinalReactionTag;
 
@@ -2027,6 +2059,7 @@ void ANonCharacterBase::ApplyDamageAt(float Amount, AActor *DamageInstigator,
   if (bParried)
   {
       HandleParrySuccess(DamageInstigator, WorldLocation, bRangedHit);
+      if (GuardComponent) GuardComponent->OnDamageBlocked(DamageBeforeGuard);
       return;
   }
 
@@ -2097,6 +2130,112 @@ void ANonCharacterBase::ApplyDamageAt(float Amount, AActor *DamageInstigator,
                          : nullptr,
         DamageInstigator ? DamageInstigator : this, UDamageType::StaticClass());
   }
+
+  // 막아낸 피해 처리 (철벽 자세 회복). 남은 피해를 입은 뒤에 회복
+  if (bGuardBlocked && GuardComponent) {
+    GuardComponent->OnDamageBlocked(DamageBeforeGuard - Amount);
+  }
+}
+
+float ANonCharacterBase::ModifyIncomingDamage(float Amount, AActor *DamageInstigator, bool bFrontalHit) {
+  const UWorld *World = GetWorld();
+  if (!HasAuthority() || !World || !AbilitySystemComponent || Amount <= 0.f)
+    return Amount;
+
+  // 불퇴: 본인 50%, 아군 20% 감소
+  if (AbilitySystemComponent->HasMatchingGameplayTag(NonTags::State_Buff_LastStand.GetTag())) {
+    Amount *= 0.5f;
+  } else if (AbilitySystemComponent->HasMatchingGameplayTag(NonTags::State_Buff_LastStandAlly.GetTag())) {
+    Amount *= 0.8f;
+  }
+
+  // 거대 수호의 방패: 펼친 사람은 앞에서 오는 피해, 그 등 뒤(6m, 좌우 60도) 아군은 모든 피해 감소
+  static const FName GiantShieldId("Def_A_GiantShield");
+  for (TActorIterator<ANonCharacterBase> It(World); It; ++It) {
+    const ANonCharacterBase *Bearer = *It;
+    const UAbilitySystemComponent *BearerASC = Bearer->GetAbilitySystemComponent();
+    if (!BearerASC || Bearer->IsDead() ||
+        !BearerASC->HasMatchingGameplayTag(NonTags::State_Buff_GiantShield.GetTag()))
+      continue;
+
+    bool bProtected = false;
+    if (Bearer == this) {
+      bProtected = bFrontalHit;
+    } else {
+      const FVector ToMe = GetActorLocation() - Bearer->GetActorLocation();
+      bProtected = ToMe.SizeSquared2D() <= FMath::Square(600.f) &&
+                   FVector::DotProduct(Bearer->GetActorForwardVector(), ToMe.GetSafeNormal2D()) <= -0.5f;
+    }
+    if (!bProtected || !Bearer->SkillMgr)
+      continue;
+
+    const FSkillRow *Row = Bearer->SkillMgr->FindSkillRow(GiantShieldId);
+    const int32 Index = Bearer->SkillMgr->GetSkillLevel(GiantShieldId) - 1;
+    if (Row && Row->Combat.LevelScalars.IsValidIndex(Index)) {
+      Amount *= FMath::Clamp(1.f - Row->Combat.LevelScalars[Index], 0.f, 1.f);
+      break;
+    }
+  }
+
+  // 가로채기: 일부를 보호자가 대신 받음
+  ANonCharacterBase *Protector = Interceptor.Get();
+  if (Protector && Protector != this && !Protector->IsDead() && World->GetTimeSeconds() < InterceptUntil) {
+    const float Redirected = Amount * InterceptRatio;
+    Amount -= Redirected;
+    Protector->TakeRedirectedDamage(Redirected, DamageInstigator);
+  }
+  return Amount;
+}
+
+void ANonCharacterBase::SetInterceptor(ANonCharacterBase *Protector, float Ratio, float Duration) {
+  if (!HasAuthority() || !GetWorld())
+    return;
+  Interceptor = Protector;
+  InterceptRatio = FMath::Clamp(Ratio, 0.f, 1.f);
+  InterceptUntil = GetWorld()->GetTimeSeconds() + Duration;
+}
+
+void ANonCharacterBase::TakeRedirectedDamage(float Amount, AActor *DamageInstigator) {
+  if (!HasAuthority() || IsDead() || Amount <= 0.f || !AbilitySystemComponent || !GE_Damage)
+    return;
+  EnterCombatState();
+  FGameplayEffectContextHandle Ctx = AbilitySystemComponent->MakeEffectContext();
+  Ctx.AddInstigator(DamageInstigator, nullptr);
+  FGameplayEffectSpecHandle Spec = AbilitySystemComponent->MakeOutgoingSpec(GE_Damage, 1.f, Ctx);
+  if (Spec.IsValid()) {
+    Spec.Data->SetSetByCallerMagnitude(NonTags::Data_Damage.GetTag(), -Amount);
+    AbilitySystemComponent->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
+  }
+}
+
+float ANonCharacterBase::ConsumeCounterMultiplier() {
+  const UWorld *World = GetWorld();
+  if (!World || !SkillMgr || World->GetTimeSeconds() > CounterUntil)
+    return 1.f;
+  CounterUntil = -1.f;
+  return 1.f + SkillMgr->GetActivePassiveValue(FName("Def_P_Counter"));
+}
+
+bool ANonCharacterBase::TryTenacity() {
+  UWorld *World = GetWorld();
+  if (!HasAuthority() || !World || !SkillMgr || !AbilitySystemComponent)
+    return false;
+  const float Cooldown = SkillMgr->GetActivePassiveValue(FName("Def_P_Tenacity"));
+  if (Cooldown <= 0.f || World->GetTimeSeconds() < TenacityReadyAt)
+    return false;
+
+  TenacityReadyAt = World->GetTimeSeconds() + Cooldown;
+  // 이어지는 피해에 바로 죽지 않게 짧은 무적
+  FGameplayEffectSpecHandle Spec = AbilitySystemComponent->MakeOutgoingSpec(
+      UGE_BriefInvincible::StaticClass(), 1.f, AbilitySystemComponent->MakeEffectContext());
+  if (Spec.IsValid()) {
+    Spec.Data->SetDuration(1.f, true);
+    AbilitySystemComponent->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
+  }
+  if (ANonPlayerController *PC = Cast<ANonPlayerController>(GetController())) {
+    PC->Client_AddSystemMessage(TEXT("끈질김: 쓰러지지 않고 버텼습니다."));
+  }
+  return true;
 }
 
 // [New] 캐릭터 초기화 (직업/레벨 변경)
@@ -2159,7 +2298,8 @@ void ANonCharacterBase::ApplySpawnSaveData(const FNonSpawnCharacterData &Data) {
         Levels.Add(Entry.SkillId, Entry.Level);
       }
     }
-    SkillMgr->RestoreFromSave(Levels, Data.SkillPoints, Level);
+    SkillMgr->RestoreBonusSkillPoints(Data.BonusSkillPoints);
+    SkillMgr->RestoreFromSave(Levels, Level);
   }
 
   // 4. 인벤토리 → 장비 → 골드. 고유 ID가 겹치면 새로 발급
@@ -2188,6 +2328,10 @@ void ANonCharacterBase::ApplySpawnSaveData(const FNonSpawnCharacterData &Data) {
     if (UEquipmentComponent *Equip = FindComponentByClass<UEquipmentComponent>()) {
       Equip->RestoreEquippedItemsFromSave(Equipped);
     }
+  }
+  // 새로 만든 캐릭터 (아이템이 하나도 없음): 시작 무기
+  if (Items.Num() == 0 && Equipped.Num() == 0) {
+    GiveStartingWeapons(true);
   }
   if (Inv) {
     Inv->SetGoldFromSave(Data.Gold);
@@ -2226,6 +2370,26 @@ void ANonCharacterBase::ApplySpawnSaveData(const FNonSpawnCharacterData &Data) {
 
   if (UIManagerComponent && IsLocallyControlled()) {
     UIManagerComponent->RefreshHUDState();
+  }
+}
+
+void ANonCharacterBase::GiveStartingWeapons(bool bWithBag) {
+  UInventoryComponent *Inv = FindComponentByClass<UInventoryComponent>();
+  UEquipmentComponent *Equip = FindComponentByClass<UEquipmentComponent>();
+  if (!HasAuthority() || !Inv || !Equip)
+    return;
+
+  if (!StartingWeaponId.IsNone() && !Equip->GetEquippedItemBySlot(EEquipmentSlot::WeaponMain)) {
+    int32 Index = INDEX_NONE;
+    if (Inv->AddItem(StartingWeaponId, 1, Index) && Index != INDEX_NONE) {
+      Equip->EquipFromInventory(Inv, Index);
+    }
+  }
+  if (bWithBag) {
+    for (const FName &WeaponId : StartingBagWeaponIds) {
+      int32 Index = INDEX_NONE;
+      Inv->AddItem(WeaponId, 1, Index);
+    }
   }
 }
 
@@ -2498,6 +2662,11 @@ void ANonCharacterBase::HandleParrySuccess(AActor *Attacker, const FVector &Worl
   if (!HasAuthority())
     return;
 
+  // 반격(Def_P_Counter): 3초 안의 다음 공격 스킬 피해 증가
+  if (SkillMgr && GetWorld() && SkillMgr->GetActivePassiveValue(FName("Def_P_Counter")) > 0.f) {
+    CounterUntil = GetWorld()->GetTimeSeconds() + 3.f;
+  }
+
   Multicast_SpawnParryText(WorldLocation);
   // 원거리(투사체) 패링은 플레이어만 멈춤 (멀리서 쏜 캐릭터가 혼자 멈추면 어색함)
   Multicast_ParryHitStop(bRangedHit ? nullptr : Attacker);
@@ -2548,7 +2717,9 @@ void ANonCharacterBase::HandleParrySuccess(AActor *Attacker, const FVector &Worl
   // 보스: 경직 대신 그로기 게이지 누적 (설계서 5장 5)
   if (ABossCharacter *Boss = Cast<ABossCharacter>(Attacker)) {
     if (!Boss->IsDead()) {
-      Boss->AddGroggy(Boss->GroggyFromParry, this);
+      // 패링 숙련(Def_P_ParryMastery): 그로기 추가
+      const float GroggyBonus = SkillMgr ? SkillMgr->GetActivePassiveValue(FName("Def_P_ParryMastery"), true) : 0.f;
+      Boss->AddGroggy(Boss->GroggyFromParry * (1.f + GroggyBonus), this);
     }
   }
 

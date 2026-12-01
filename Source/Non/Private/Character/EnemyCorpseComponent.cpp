@@ -444,6 +444,9 @@ void UEnemyCorpseComponent::DistributeExp(ANonCharacterBase *KillerChar, float E
     return;
 
   auto GiveExp = [](ANonCharacterBase *Char, ANonPlayerController *PC, float Amount) {
+    if (Char->IsMaxLevel()) {
+      return; // 최고 레벨은 경험치를 받지 않음
+    }
     Char->GainExp(Amount);
     if (PC) {
       PC->Client_AddSystemMessage(FString::Printf(TEXT("경험치 %.0f 을 획득했습니다."), Amount));

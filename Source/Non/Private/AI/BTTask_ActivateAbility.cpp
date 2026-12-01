@@ -118,6 +118,7 @@ EBTNodeResult::Type UBTTask_ActivateAbility::ExecuteTask(UBehaviorTreeComponent&
                         }
 
                         Boss->SetBossSkillCooldown(Entry.SkillName, Entry.Cooldown);
+                        Boss->CurrentSkillDamageScale = Entry.DamageScale;
                         Boss->TriggerMeleeAttackCooldown();
                         AIC->ClearFocus(EAIFocusPriority::Gameplay);
 

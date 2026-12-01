@@ -218,11 +218,7 @@ FReply UInventorySlotWidget::NativeOnMouseButtonDown(const FGeometry& G, const F
 
         if (APlayerController* PC = GetOwningPlayer())
         {
-            FInputModeGameAndUI Mode;
-            Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-            Mode.SetHideCursorDuringCapture(false);
-            Mode.SetWidgetToFocus(nullptr);
-            PC->SetInputMode(Mode);
+            UIViewportUtils::SetGameAndUIInput(PC);
         }
 
         FEventReply Ev = UWidgetBlueprintLibrary::DetectDragIfPressed(E, this, EKeys::LeftMouseButton);
@@ -334,11 +330,7 @@ void UInventorySlotWidget::NativeOnDragDetected(
 
     if (APlayerController* PC = GetOwningPlayer())
     {
-        FInputModeGameAndUI Mode;
-        Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-        Mode.SetHideCursorDuringCapture(false);
-        Mode.SetWidgetToFocus(nullptr);
-        PC->SetInputMode(Mode);
+        UIViewportUtils::SetGameAndUIInput(PC);
     }
 
     if (TSharedPtr<SViewport> VP = UIViewportUtils::GetGameViewportSViewport(GetWorld()))
@@ -579,11 +571,7 @@ void UInventorySlotWidget::KeepGameInputFocus()
 {
     if (APlayerController* PC = GetOwningPlayer())
     {
-        FInputModeGameAndUI Mode;
-        Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-        Mode.SetHideCursorDuringCapture(false);
-        Mode.SetWidgetToFocus(nullptr);
-        PC->SetInputMode(Mode);
+        UIViewportUtils::SetGameAndUIInput(PC);
     }
     if (TSharedPtr<SViewport> VP = UIViewportUtils::GetGameViewportSViewport(GetWorld()))
     {

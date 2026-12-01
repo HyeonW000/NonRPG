@@ -133,7 +133,12 @@ void UInventoryWidget::InitInventoryUI(UInventoryComponent* InInventory, UEquipm
     OwnerEquipment = InEquipment;
 
     // 핵심: SetInventory가 내부에서 델리게이트 바인딩 → 슬롯 생성(InitSlots) → 전체 갱신까지 처리
+    const bool bSame = InvRef == InInventory && Slots.Num() > 0;
     SetInventory(InInventory);
+    if (bSame)
+    {
+        RefreshAll();   // 다시 연 창은 새로 만들지 않으므로 여기서 갱신
+    }
 }
 
 

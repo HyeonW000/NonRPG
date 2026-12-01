@@ -235,10 +235,18 @@ void UInGameHUD::UpdateSP(float Current, float Max)
 
 void UInGameHUD::UpdateEXP(float Current, float Max)
 {
-    EXP_Current = FMath::Max(0.f, Current);
+    // 최고 레벨: 레벨표의 ExpToNextLevel이 0 → 가득 찬 막대
+    LastExp = Current;
+    LastExpMax = Max;
+    const bool bMaxLevel = Max <= 0.f && CurrentLevel > 1;
     EXP_Max = FMath::Max(1.f, Max);
+    EXP_Current = bMaxLevel ? EXP_Max : FMath::Max(0.f, Current);
 
-    if (TextBlock_EXP)
+    if (TextBlock_EXP && bMaxLevel)
+    {
+        TextBlock_EXP->SetText(NSLOCTEXT("HUD", "MaxLevel", "최고 레벨"));
+    }
+    else if (TextBlock_EXP)
     {
         const int32 CurInt = FMath::RoundToInt(EXP_Current);
         const int32 MaxInt = FMath::RoundToInt(EXP_Max);
@@ -252,6 +260,10 @@ void UInGameHUD::UpdateEXP(float Current, float Max)
 void UInGameHUD::UpdateLevel(int32 NewLevel)
 {
     CurrentLevel = FMath::Max(1, NewLevel);
+    if (LastExpMax <= 0.f)
+    {
+        UpdateEXP(LastExp, LastExpMax);
+    }
 
     if (TextBlock_Level)
     {
@@ -351,6 +363,14 @@ void UInGameHUD::ShowBossFrame(bool bShow, const FString& BossName, float HP, fl
     // BossHP_DisplayPercent = (BossHP_Max > 0.f) ? (BossHP_Current / BossHP_Max) : 0.f;
 }
 
+void UInGameHUD::SetBossName(const FString& BossName)
+{
+    if (TextBlock_BossName)
+    {
+        TextBlock_BossName->SetText(FText::FromString(BossName));
+    }
+}
+
 void UInGameHUD::UpdateBossHP(float HP, float MaxHP)
 {
     BossHP_Current = FMath::Max(0.f, HP);
@@ -441,9 +461,8 @@ void UInGameHUD::OnComboWindowChangedHandler(FName BaseSkillId, FName NextSkillI
     // 약 참조 검사 및 스킬 데이터 에셋을 조회하여 아이콘 소프트 텍스처를 얻어옵니다.
     if (CurrentSkillManager.IsValid())
     {
-        if (USkillDataAsset* DataAsset = CurrentSkillManager->GetDataAsset())
         {
-            if (FSkillRow* FoundRow = DataAsset->Skills.Find(NextSkillId))
+            if (const FSkillRow* FoundRow = CurrentSkillManager->FindSkillRow(NextSkillId))
             {
                 // C++ 단에서 콤보 이미지 텍스처와 단축키 번호를 변경하고 자동으로 가시성을 노출합니다. (서버 동기화된 쿨다운 정보 다이렉트 전달)
                 WBP_ComboPopup->ShowCombo(FoundRow->Icon, Duration, SlotKeyText, CooldownRemaining, CooldownTotal);

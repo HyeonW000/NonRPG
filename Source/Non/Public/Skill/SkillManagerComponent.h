@@ -6,9 +6,11 @@
 #include "Skill/SkillTypes.h"                         // EJobClass, FSkillRow, USkillDataAsset
 #include "ActiveGameplayEffectHandle.h"
 #include "GameplayAbilitySpecHandle.h"
+#include "Inventory/ItemEnums.h"
 #include "SkillManagerComponent.generated.h"
 
 class UAbilitySystemComponent;
+struct FOnAttributeChangeData;
 
 /** 배운 액티브 스킬 하나 = 어빌리티 등록 하나. 스킬 ID와 등록 핸들 짝 (본인에게 복제) */
 USTRUCT()
@@ -145,12 +147,38 @@ public:
     UFUNCTION(BlueprintPure)
     int32 GetSkillLevel(FName SkillId) const;
 
-    /** 스킬 포인트 증감(서버) */
+    /* 스킬 포인트 (NON-DIS-14): 저장하지 않고 계산한다. 남은 포인트 = 레벨로 받은 양 + 보너스 - 그 트리에 찍은 양.
+     * 모든 무기 트리가 같은 양을 받는다. 트리는 EJobClass로 구분 (Defender=방패, Berserker=대검, Cleric=석장, Sorcerer=부적) */
+
+    /** 보너스 포인트 증감 (서버, 모든 트리 공통, 저장됨. 0~MaxBonusSkillPoints) */
     UFUNCTION(BlueprintCallable)
     void AddSkillPoints(int32 Delta);
 
+    /** 지금 든 무기 트리의 남은 포인트 */
     UFUNCTION(BlueprintPure)
-    int32 GetSkillPoints() const { return SkillPoints; }
+    int32 GetSkillPoints() const { return GetSkillPointsForTree(JobClass); }
+
+    /** 특정 트리의 남은 포인트 */
+    UFUNCTION(BlueprintPure)
+    int32 GetSkillPointsForTree(EJobClass Tree) const;
+
+    /** 특정 트리에 찍은 포인트 (기본 특성의 공짜 1레벨은 뺌) */
+    int32 GetSpentPoints(EJobClass Tree) const;
+
+    /** 트리에 스킬 데이터가 하나라도 있는지 (스킬창 탭 표시용) */
+    bool HasTreeData(EJobClass Tree) const;
+
+    /** 모든 무기 트리에서 스킬 데이터 찾기 */
+    const FSkillRow* FindSkillRow(FName SkillId) const;
+
+    /** 무기 종류 → 트리 (방패만이거나 맨손이면 None) */
+    static EJobClass GetTreeForWeaponType(EWeaponType Type);
+
+    /** 트리의 무기 이름 (방패, 대검, 석장, 부적) */
+    static FText GetTreeDisplayName(EJobClass Tree);
+
+    /** 서버: 주무기에 맞는 트리로 바꿈 (맨손이면 마지막 트리 유지) */
+    void UpdateTreeFromEquipment();
 
     /** 스킬 습득/레벨업 가능 여부 검사 (캐릭터 레벨 락 및 스킬포인트 체크) */
     UFUNCTION(BlueprintPure, Category = "Skill|Requirements")
@@ -175,6 +203,10 @@ public:
     /** 특정 상태/버프 태그의 지속시간 증가 패시브 보너스(초) 계산 (모든 직업 범용 데이터 주도 패시브) */
     UFUNCTION(BlueprintPure, Category = "Skill|Duration")
     float GetDurationBonusForTag(const FGameplayTag& Tag) const;
+
+    /** 지금 든 무기의 패시브 수치 (배우지 않았거나 다른 무기 트리면 0).
+     *  bSecondary: PassiveValues 대신 Combat.LevelScalars를 읽음 (수치가 두 개인 패시브) */
+    float GetActivePassiveValue(FName SkillId, bool bSecondary = false) const;
 
     /* ---------- 🔥 [Rage System] 분노 시스템 ---------- */
     /** 분노(Ber_P_Rage)의 기본 지속시간(초) 조회 (DA_Skill_Berserker -> Ber_P_Rage 의 PassiveValues[0] 우선, 없으면 15초) */
@@ -248,23 +280,27 @@ public:
     // GA_SkillBase에서 읽을 때 사용할 Getter
     FORCEINLINE USkillDataAsset* GetDataAsset() const { return DataAsset; }
 
-    /** 스킬 포인트 강제 설정 (로드용) */
-    void SetSkillPoints(int32 NewPoints) { SkillPoints = NewPoints; }
-
     /** 스킬 레벨 맵 전체 반환 (저장용) */
     TMap<FName, int32> GetSkillLevelMap() const;
 
     /** 스킬 레벨 맵 복구 (로드용). 레벨은 0~스킬 최대 레벨로 자른다 */
     void RestoreSkillLevels(const TMap<FName, int32>& InMap);
 
-    /** 스킬 포인트 규칙 (NON-DIS-4 결정 전 임시값): 시작 1 + 레벨업마다 5 */
+    /** 스킬 포인트 규칙 (NON-DIS-4): 시작 1 + 레벨업마다 1 + 탐험 보너스(비전서·도감) 최대 6 = 30레벨에 36 */
     static constexpr int32 StartSkillPoints = 1;
-    static constexpr int32 SkillPointsPerLevel = 5;
+    static constexpr int32 SkillPointsPerLevel = 1;
+    static constexpr int32 MaxBonusSkillPoints = 6;
     static int32 GetTotalSkillPointsForLevel(int32 CharLevel) { return StartSkillPoints + SkillPointsPerLevel * FMath::Max(0, CharLevel - 1); }
 
-    /** 세이브에서 받은 스킬 레벨·포인트를 검사하고 적용 (서버 전용).
-     *  찍은 포인트가 그 레벨에서 받을 수 있는 양을 넘으면 스킬을 초기화하고 포인트를 돌려준다 */
-    void RestoreFromSave(const TMap<FName, int32>& InLevels, int32 InSkillPoints, int32 CharLevel);
+    /** 레벨과 별도로 받은 포인트 (저장용) */
+    int32 GetBonusSkillPoints() const { return BonusSkillPoints; }
+
+    /** 세이브에서 받은 보너스 포인트를 검사하고 적용 (서버 전용, RestoreFromSave보다 먼저) */
+    void RestoreBonusSkillPoints(int32 InBonus);
+
+    /** 세이브에서 받은 스킬 레벨을 검사하고 적용 (서버 전용).
+     *  어떤 트리에 찍은 포인트가 그 레벨에서 받을 수 있는 양을 넘으면 그 트리만 초기화한다 */
+    void RestoreFromSave(const TMap<FName, int32>& InLevels, int32 CharLevel);
 
     // GA_SkillBase가 자기 등록 핸들로 어떤 스킬인지 찾을 때 사용 (서버·본인 화면 모두 동작)
     FName FindSkillIdBySpecHandle(const FGameplayAbilitySpecHandle& Handle) const;
@@ -274,7 +310,7 @@ public:
 
     /* ---------- 직업 ---------- */
 
-    /** 직업 Getter/Setter */
+    /** 지금 든 무기의 트리 (예전 직업. 맨손이면 마지막에 든 무기) */
     UFUNCTION(BlueprintPure)
     EJobClass GetJobClass() const { return JobClass; }
 
@@ -392,6 +428,13 @@ protected:
     /** 패시브 스킬 적용: GE 적용(SetByCaller 또는 스택) */
     void ApplyPassive_ApplyOrStack(FName SkillId, const FSkillRow& Row, int32 NewLevel);
 
+    /** 서버: 패시브를 모두 걷고 지금 트리의 것만 다시 적용 (무기를 바꿨을 때) */
+    void RefreshPassives();
+
+    /** 캐릭터 레벨이 바뀌면 포인트가 바뀌므로 UI에 알림 */
+    void OnCharacterLevelChanged(const FOnAttributeChangeData& Data);
+    bool bLevelDelegateBound = false;
+
     /* ---------- 레퍼런스 ---------- */
 
 
@@ -416,12 +459,17 @@ private:
     UPROPERTY(ReplicatedUsing = OnRep_JobClass)
     EJobClass JobClass = EJobClass::Defender;
 
-    /** 스킬 포인트(복제) */
-    UPROPERTY(ReplicatedUsing = OnRep_SkillPoints)
-    int32 SkillPoints = 0;
+    /** 화면에서 마지막으로 본 트리 (무기를 바꾸면 이전 무기 버프 아이콘을 지우는 용도) */
+    EJobClass LastSeenTree = EJobClass::None;
+
+    /** 레벨과 별도로 받은 포인트 (모든 트리 공통, 복제) */
+    UPROPERTY(ReplicatedUsing = OnRep_BonusSkillPoints)
+    int32 BonusSkillPoints = 0;
 
     UFUNCTION()
-    void OnRep_SkillPoints();
+    void OnRep_BonusSkillPoints();
+
+    int32 GetCharacterLevel() const;
 
     // 배운 액티브 스킬별 어빌리티 등록 (스킬마다 별도 등록, 같은 GA 클래스도 스킬 수만큼 등록됨)
     UPROPERTY(Replicated)

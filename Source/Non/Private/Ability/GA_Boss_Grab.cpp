@@ -14,6 +14,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Components/CapsuleComponent.h"
 #include "Character/NonCharacterBase.h"
+#include "Ability/NonAttributeSet.h"
+#include "Combat/NonDamageHelpers.h"
 #include "AbilitySystemBlueprintLibrary.h"
 
 UGA_Boss_Grab::UGA_Boss_Grab()
@@ -272,7 +274,7 @@ bool UGA_Boss_Grab::CheckAndExecuteGrab()
     return false;
 }
 
-void UGA_Boss_Grab::ReleaseGrabbedVictim()
+void UGA_Boss_Grab::ReleaseGrabbedVictim(bool bDealDamage)
 {
     if (GrabbedVictim)
     {
@@ -314,7 +316,27 @@ void UGA_Boss_Grab::ReleaseGrabbedVictim()
         }
 
         // 데미지 적용
-        if (GrabDamageEffectClass)
+        bool bReleaseEventSent = false;
+        if (bDealDamage && !GrabDamageEffectClass)
+        {
+            AEnemyCharacter* GrabOwner = Cast<AEnemyCharacter>(GetAvatarActorFromActorInfo());
+            ANonCharacterBase* VictimPlayer = Cast<ANonCharacterBase>(GrabbedVictim);
+            if (GrabOwner && VictimPlayer && GrabOwner->HasAuthority() && !GrabOwner->IsDead())
+            {
+                const float Raw = UNonDamageHelpers::ComputeDamageFromAttributes(
+                    GrabOwner, GrabOwner->AttackPowerScale * GrabOwner->CurrentSkillDamageScale, GrabOwner->AttackDamageType);
+                const float Final = UNonDamageHelpers::ApplyDefenseReduction(VictimPlayer, Raw, GrabOwner->AttackDamageType);
+                if (Final > 0.f)
+                {
+                    const float HPBefore = VictimPlayer->GetAttributeSet() ? VictimPlayer->GetAttributeSet()->GetHP() : 0.f;
+                    // 넉다운 피격 이벤트도 같이 보낸다
+                    VictimPlayer->ApplyDamageAt(Final, GrabOwner, VictimPlayer->GetActorLocation(), ReleaseHitEventTag);
+                    const float HPAfter = VictimPlayer->GetAttributeSet() ? VictimPlayer->GetAttributeSet()->GetHP() : 0.f;
+                    bReleaseEventSent = HPAfter < HPBefore;
+                }
+            }
+        }
+        if (bDealDamage && GrabDamageEffectClass)
         {
             FGameplayEffectSpecHandle SpecHandle = MakeOutgoingGameplayEffectSpec(GrabDamageEffectClass);
             if (SpecHandle.IsValid())
@@ -331,7 +353,7 @@ void UGA_Boss_Grab::ReleaseGrabbedVictim()
 
         // 던져짐: 넉다운 피격 이벤트 -> 피해자의 GA_HitReaction이 넉다운 몽타주 재생 + 보스 반대 방향으로 밀림
         // (잡기 데미지로 사망했으면 사망 처리가 우선이므로 보내지 않음)
-        if (ReleaseHitEventTag.IsValid())
+        if (ReleaseHitEventTag.IsValid() && !bReleaseEventSent)
         {
             const ANonCharacterBase* VictimNonChar = Cast<ANonCharacterBase>(GrabbedVictim);
             const bool bVictimDead = VictimNonChar && VictimNonChar->IsDead();
@@ -376,7 +398,7 @@ void UGA_Boss_Grab::OnSuccessMontageCancelled()
     // 성공 몽타주 중단 (보스 피격/사망 등): 잡은 대상을 놓고 종료
     if (GrabbedVictim)
     {
-        ReleaseGrabbedVictim();
+        ReleaseGrabbedVictim(/*bDealDamage*/ false);
     }
 
     EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);

@@ -67,6 +67,86 @@ public:
     UGE_ItemSetBonus();
 };
 
+/** 패시브: 최대 체력 배율 (Infinite, SetByCaller Data.SkillValue = 1.02면 +2%). 방패 숙련 등 */
+UCLASS()
+class NON_API UGE_Passive_MaxHP : public UGameplayEffect
+{
+    GENERATED_BODY()
+
+public:
+    UGE_Passive_MaxHP();
+};
+
+/** 태그 하나만 붙이는 시간제 버프 공통 (시간은 스킬 데이터의 BuffDurations). 효과는 ANonCharacterBase::ModifyIncomingDamage 등에서 태그로 판단 */
+UCLASS(Abstract)
+class NON_API UGE_TagBuffBase : public UGameplayEffect
+{
+    GENERATED_BODY()
+
+protected:
+    void InitTagBuff(const FGameplayTag& Tag, float DefaultDuration);
+};
+
+/** 거대 수호의 방패: 등 뒤 아군이 받는 피해 감소, 제자리 고정 */
+UCLASS()
+class NON_API UGE_GiantShield : public UGE_TagBuffBase
+{
+    GENERATED_BODY()
+
+public:
+    UGE_GiantShield();
+};
+
+/** 방패 장벽 전개: 앞에서 오는 공격을 모두 막음 */
+UCLASS()
+class NON_API UGE_Bastion : public UGE_TagBuffBase
+{
+    GENERATED_BODY()
+
+public:
+    UGE_Bastion();
+};
+
+/** 불퇴 (시전자): 받는 피해 감소 */
+UCLASS()
+class NON_API UGE_LastStand : public UGE_TagBuffBase
+{
+    GENERATED_BODY()
+
+public:
+    UGE_LastStand();
+};
+
+/** 불퇴 (아군) */
+UCLASS()
+class NON_API UGE_LastStandAlly : public UGE_TagBuffBase
+{
+    GENERATED_BODY()
+
+public:
+    UGE_LastStandAlly();
+};
+
+/** 짧은 무적 (State.Invincible) */
+UCLASS()
+class NON_API UGE_BriefInvincible : public UGE_TagBuffBase
+{
+    GENERATED_BODY()
+
+public:
+    UGE_BriefInvincible();
+};
+
+/** 철벽 자세 버프 (HasDuration, 시간은 스킬 데이터의 BuffDurations). State.Buff.IronStance 태그만 붙임 — 회복은 ANonCharacterBase::ApplyDamageAt에서 */
+UCLASS()
+class NON_API UGE_IronStance : public UGameplayEffect
+{
+    GENERATED_BODY()
+
+public:
+    UGE_IronStance();
+};
+
 /** HP 소모 (HP 1 미만으로 내리지 않는 처리는 적용하는 쪽에서 차감량을 조절) */
 UCLASS()
 class NON_API UGE_SkillCost_HP : public UGE_SkillCostBase

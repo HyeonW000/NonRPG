@@ -3,6 +3,7 @@
 
 #include "Character/NonCharacterBase.h"
 #include "Equipment/EquipmentComponent.h"
+#include "Skill/SkillManagerComponent.h"
 #include "Ability/NonAbilitySystemComponent.h"
 #include "Ability/NonAttributeSet.h"
 #include "AbilitySystemInterface.h"
@@ -86,14 +87,49 @@ void UNonGuardComponent::TryOpenParryWindow() {
 
   ParryWindowStartTime = Now;
   // 이번 창에서 패링이 안 나면 창 종료 + 잠금 시간까지 새 창을 열지 않음 (성공 시 즉시 해제)
-  ParryLockoutUntil = Now + ParryWindow + ParryFailLockout;
+  ParryLockoutUntil = Now + GetEffectiveParryWindow() + ParryFailLockout;
+}
+
+float UNonGuardComponent::GetEffectiveParryWindow() const {
+  // 패링 숙련(Def_P_ParryMastery): 인정 시간 증가
+  const AActor *Owner = GetOwner();
+  const USkillManagerComponent *SkillMgr = Owner ? Owner->FindComponentByClass<USkillManagerComponent>() : nullptr;
+  return ParryWindow + (SkillMgr ? SkillMgr->GetActivePassiveValue(FName("Def_P_ParryMastery")) : 0.f);
+}
+
+void UNonGuardComponent::OnDamageBlocked(float BlockedAmount) {
+  ANonCharacterBase *Owner = GetOwnerCharacter();
+  if (!Owner || !Owner->HasAuthority() || Owner->IsDead() || BlockedAmount <= 0.f)
+    return;
+
+  UAbilitySystemComponent *ASC = Owner->GetAbilitySystemComponent();
+  const UNonAttributeSet *Attr = Owner->GetAttributeSet();
+  const USkillManagerComponent *SkillMgr = Owner->FindComponentByClass<USkillManagerComponent>();
+  if (!ASC || !Attr || !SkillMgr || Attr->GetHP() <= 0.f ||
+      !ASC->HasMatchingGameplayTag(NonTags::State_Buff_IronStance.GetTag()))
+    return;
+
+  // 철벽 자세(Def_A_IronStance): 막아낸 피해의 LevelScalars 비율만큼 회복
+  const FName SkillId("Def_A_IronStance");
+  const int32 Level = SkillMgr->GetSkillLevel(SkillId);
+  const FSkillRow *Row = SkillMgr->FindSkillRow(SkillId);
+  if (!Row || !Row->Combat.LevelScalars.IsValidIndex(Level - 1))
+    return;
+
+  const float MaxHP = Attr->GetMaxHP();
+  const float Heal = FMath::Min3(BlockedAmount * Row->Combat.LevelScalars[Level - 1],
+                                 MaxHP * IronStanceMaxHealRatio, MaxHP - Attr->GetHP());
+  if (Heal <= 0.f)
+    return;
+  ASC->SetNumericAttributeBase(UNonAttributeSet::GetHPAttribute(), Attr->GetHP() + Heal);
+  Owner->Multicast_SpawnHealNumber(Heal, Owner->GetActorLocation());
 }
 
 bool UNonGuardComponent::IsInParryWindow() const {
   const UWorld *W = GetWorld();
   if (!W || ParryWindowStartTime < 0.f)
     return false;
-  return (W->GetTimeSeconds() - ParryWindowStartTime) <= ParryWindow;
+  return (W->GetTimeSeconds() - ParryWindowStartTime) <= GetEffectiveParryWindow();
 }
 
 void UNonGuardComponent::StopGuard(bool bForceRelease) {
@@ -308,7 +344,10 @@ bool UNonGuardComponent::ResolveIncomingHit(float &InOutDamage,
     UAbilitySystemComponent *ASC = Owner->GetAbilitySystemComponent();
     const UNonAttributeSet *Attr = Owner->GetAttributeSet();
     if (ASC && Attr) {
-      const float StaminaCost = OriginalDamage * GuardStaminaCostMultiplier;
+      // 굳건함(Def_P_Steadfast): 가드 기력 소모 감소
+      const USkillManagerComponent *SkillMgr = Owner->FindComponentByClass<USkillManagerComponent>();
+      const float CostCut = SkillMgr ? FMath::Clamp(SkillMgr->GetActivePassiveValue(FName("Def_P_Steadfast")), 0.f, 0.9f) : 0.f;
+      const float StaminaCost = OriginalDamage * GuardStaminaCostMultiplier * (1.f - CostCut);
       const float NewSP = FMath::Max(0.f, Attr->GetSP() - StaminaCost);
       ASC->SetNumericAttributeBase(UNonAttributeSet::GetSPAttribute(), NewSP);
 

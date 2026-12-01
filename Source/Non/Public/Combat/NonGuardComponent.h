@@ -83,6 +83,12 @@ public:
                           FGameplayTag ReactionTag, AActor *Attacker = nullptr,
                           bool *bOutParried = nullptr);
 
+  // 가드·패링으로 막아낸 피해 (서버). 철벽 자세 중이면 일부를 HP로 회복
+  void OnDamageBlocked(float BlockedAmount);
+
+  // 패링 인정 시간 (패링 숙련 포함)
+  float GetEffectiveParryWindow() const;
+
   // 방패(보조 무기 슬롯) 착용 여부. 패링 가능 조건 (설계서 5장 16)
   UFUNCTION(BlueprintPure, Category = "Guard|Parry")
   bool HasShieldEquipped() const;
@@ -126,6 +132,11 @@ public:
   UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Guard|Parry",
             meta = (ClampMin = "0.0", ClampMax = "1.0"))
   float ParryWindow = 0.2f;
+
+  /** 철벽 자세: 한 번 막을 때 회복하는 최대량 (최대 체력 비율) */
+  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Guard|IronStance",
+            meta = (ClampMin = "0.0", ClampMax = "1.0"))
+  float IronStanceMaxHealRatio = 0.1f;
 
   /** 연타 방지: 패링 인정 시간이 끝난 뒤(실패 시) 이 시간 동안은 가드를 다시 눌러도 패링 창이 열리지 않음 (일반 가드는 됨) */
   UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Guard|Parry",

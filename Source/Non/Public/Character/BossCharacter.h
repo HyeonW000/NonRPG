@@ -230,6 +230,9 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Boss|Cooldown")
     void SetBossSkillCooldown(FName SkillName, float CooldownSeconds);
 
+    /** 보스 이름 옆에 (무력화) 표시 */
+    virtual void OnRep_AttackDownShown() override;
+
     // 보스 데이터 주도 스킬/전환 몽타주 멀티플레이 동기화 재생
     UFUNCTION(NetMulticast, Reliable)
     void Multicast_PlayBossSkillMontage(UAnimMontage* Montage, float PlayRate = 1.0f);

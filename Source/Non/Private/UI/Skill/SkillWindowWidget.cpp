@@ -4,6 +4,8 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/WidgetSwitcher.h" // [New]
 #include "Skill/SkillManagerComponent.h"
+#include "Character/NonCharacterBase.h"
+#include "Components/Button.h"
 
 
 
@@ -22,7 +24,80 @@ void USkillWindowWidget::NativeConstruct()
         SkillMgr->OnJobChanged.AddUniqueDynamic(this, &USkillWindowWidget::OnJobChanged);
     }
 
+    if (Btn_Tab_Defender)  Btn_Tab_Defender->OnClicked.AddUniqueDynamic(this, &USkillWindowWidget::OnTabDefender);
+    if (Btn_Tab_Berserker) Btn_Tab_Berserker->OnClicked.AddUniqueDynamic(this, &USkillWindowWidget::OnTabBerserker);
+    if (Btn_Tab_Cleric)    Btn_Tab_Cleric->OnClicked.AddUniqueDynamic(this, &USkillWindowWidget::OnTabCleric);
+    if (Btn_Tab_Sorcerer)  Btn_Tab_Sorcerer->OnClicked.AddUniqueDynamic(this, &USkillWindowWidget::OnTabSorcerer);
+}
 
+void USkillWindowWidget::SetViewTree(EJobClass Tree)
+{
+    ViewTree = Tree;
+    if (ClassSwitcher)
+    {
+        const int32 Index = static_cast<int32>(Tree);
+        if (Index >= 0 && Index < ClassSwitcher->GetNumWidgets())
+        {
+            ClassSwitcher->SetActiveWidgetIndex(Index);
+        }
+    }
+    RefreshAll();
+}
+
+void USkillWindowWidget::RefreshTabs()
+{
+    if (!SkillMgr)
+    {
+        return;
+    }
+    struct FTab { EJobClass Tree; UButton* Button; UWidget* Dot; };
+    const FTab Tabs[] = {
+        { EJobClass::Defender,  Btn_Tab_Defender,  Dot_Tab_Defender },
+        { EJobClass::Berserker, Btn_Tab_Berserker, Dot_Tab_Berserker },
+        { EJobClass::Cleric,    Btn_Tab_Cleric,    Dot_Tab_Cleric },
+        { EJobClass::Sorcerer,  Btn_Tab_Sorcerer,  Dot_Tab_Sorcerer },
+    };
+    for (const FTab& Tab : Tabs)
+    {
+        if (!Tab.Button) continue;
+        // 스킬이 하나도 없는 트리는 탭을 숨김 (데이터를 넣으면 저절로 나타남)
+        const bool bHasData = SkillMgr->HasTreeData(Tab.Tree);
+        Tab.Button->SetVisibility(bHasData ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+        Tab.Button->SetBackgroundColor(Tab.Tree == ViewTree ? ActiveTabColor : InactiveTabColor);
+        if (Tab.Dot)
+        {
+            const bool bHasPoints = bHasData && SkillMgr->GetSkillPointsForTree(Tab.Tree) > 0;
+            Tab.Dot->SetVisibility(bHasPoints ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+        }
+    }
+
+    if (Text_TreeHint)
+    {
+        const ANonCharacterBase* Char = Cast<ANonCharacterBase>(GetOwningPlayerPawn());
+        FText Hint;
+        if (Char && Char->IsInCombat())
+        {
+            Hint = NSLOCTEXT("SkillWindow", "InCombat", "전투 중에는 스킬을 찍을 수 없습니다.");
+        }
+        else if (ViewTree != SkillMgr->GetJobClass())
+        {
+            Hint = FText::Format(NSLOCTEXT("SkillWindow", "NeedWeapon", "{0} 무기를 들어야 사용할 수 있습니다."),
+                                 USkillManagerComponent::GetTreeDisplayName(ViewTree));
+        }
+        Text_TreeHint->SetText(Hint);
+    }
+}
+
+void USkillWindowWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+    Super::NativeTick(MyGeometry, InDeltaTime);
+    const ANonCharacterBase* Char = Cast<ANonCharacterBase>(GetOwningPlayerPawn());
+    const bool bInCombat = Char && Char->IsInCombat();
+    if (bInCombat != bWasInCombat)
+    {
+        bWasInCombat = bInCombat;
+        RefreshAll();
+    }
 }
 
 void USkillWindowWidget::NativeOnInitialized()
@@ -56,6 +131,9 @@ void USkillWindowWidget::Init(USkillManagerComponent* InMgr, USkillDataAsset* In
     {
         DataAsset = DefaultDataAsset;
     }
+
+    // 열 때는 지금 든 무기의 탭부터 (맨손이면 마지막 무기)
+    ViewTree = GetJobClass();
 
     // 여기서 슬롯/SlotMap 전부 다시 구성
     Rebuild();
@@ -91,10 +169,11 @@ void USkillWindowWidget::Rebuild()
         BuildFromPlacedSlots();
     }
 
-    // [New] 스위처가 있다면 직업에 맞게 페이지 전환
+    // 보고 있는 트리의 페이지로
     if (ClassSwitcher && SkillMgr)
     {
-        int32 JobIndex = (int32)SkillMgr->GetJobClass();
+        if (ViewTree == EJobClass::None) ViewTree = SkillMgr->GetJobClass();
+        int32 JobIndex = (int32)ViewTree;
         int32 NumPages = ClassSwitcher->GetNumWidgets();
         
         if (JobIndex >= 0 && JobIndex < NumPages)
@@ -120,22 +199,20 @@ void USkillWindowWidget::BuildFromPlacedSlots()
 
         if (!UseDA || SkillSlot->SkillId.IsNone())
         {
-            // SkillSlot->SetVisibility(ESlateVisibility::Collapsed); // (페이지 자체를 숨길 필요는 없음)
+            SkillSlot->SetVisibility(ESlateVisibility::Hidden);
             continue;
         }
 
+        // 모든 무기 트리의 페이지가 함께 있으므로 전체에서 찾음. 데이터가 없는 칸은 숨김
         const FSkillRow* RowPtr = UseDA->Skills.Find(SkillSlot->SkillId);
-        if (!RowPtr) continue;
+        if (!RowPtr && SkillMgr) RowPtr = SkillMgr->FindSkillRow(SkillSlot->SkillId);
+        if (!RowPtr)
+        {
+            SkillSlot->SetVisibility(ESlateVisibility::Hidden);
+            continue;
+        }
 
         const FSkillRow& Row = *RowPtr;
-
-        // "직업 맞지 않으면 숨김" 로직은, 스위처 방식에선 페이지 단위로 이미 가려지므로 필수는 아님.
-        // 하지만 단일 페이지 방식도 지원하기 위해 유지.
-        if (SkillMgr && Row.AllowedClass != SkillMgr->GetJobClass())
-        {
-             // 로그로 스킵 원인 파악
-
-        }
 
         SkillSlot->SetVisibility(ESlateVisibility::Visible);
         SkillSlot->SetupSlot(Row, SkillMgr);
@@ -167,7 +244,9 @@ void USkillWindowWidget::FindSlotsRecursively(UUserWidget* Root, TArray<USkillSl
 void USkillWindowWidget::RefreshAll()
 {
     if (SkillMgr && Text_Points)
-        Text_Points->SetText(FText::AsNumber(SkillMgr->GetSkillPoints()));
+        Text_Points->SetText(FText::AsNumber(SkillMgr->GetSkillPointsForTree(ViewTree)));
+
+    RefreshTabs();
 
     for (auto& It : SlotMap)
         if (It.Value) It.Value->Refresh();
@@ -175,12 +254,6 @@ void USkillWindowWidget::RefreshAll()
 
 void USkillWindowWidget::OnSkillPointsChanged(int32 NewPoints)
 {
-    // 스킬포인트 텍스트 갱신 (이미 있으면 그대로 유지)
-    if (Text_Points)
-    {
-        Text_Points->SetText(FText::AsNumber(NewPoints));
-    }
-
     // 포인트가 바뀌었으니, 모든 슬롯 다시 상태 갱신
     RefreshAll();
 }
@@ -200,6 +273,8 @@ void USkillWindowWidget::OnJobChanged(EJobClass /*NewJob*/)
         DataAsset = SkillMgr->GetDataAsset();
     }
 
+    // 창이 열린 채 무기를 바꾸면 그 무기의 탭으로
+    ViewTree = GetJobClass();
     Rebuild();
     RefreshAll();
 }

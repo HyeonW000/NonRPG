@@ -2,6 +2,7 @@
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
+#include "GameFramework/PlayerController.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/SWidget.h"
 
@@ -57,4 +58,30 @@ bool UIViewportUtils::GetGameViewportPixelSize(UWorld* World, FVector2D& OutPixe
     const FIntPoint P = GVC->Viewport->GetSizeXY();
     OutPixelSize = FVector2D((float)P.X, (float)P.Y);
     return (P.X > 0 && P.Y > 0);
+}
+
+void UIViewportUtils::SetGameAndUIInput(APlayerController* PC)
+{
+    if (!PC) return;
+    FInputModeGameAndUI Mode;
+    Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+    Mode.SetHideCursorDuringCapture(false);
+    Mode.SetWidgetToFocus(nullptr);
+    PC->SetInputMode(Mode);
+}
+
+void UIViewportUtils::SetGameOnlyInput(APlayerController* PC)
+{
+    if (!PC) return;
+    PC->SetShowMouseCursor(false);
+    PC->SetInputMode(FInputModeGameOnly{});
+    PC->bEnableClickEvents = false;
+    PC->bEnableMouseOverEvents = false;
+    if (UWorld* World = PC->GetWorld())
+    {
+        if (UGameViewportClient* Viewport = World->GetGameViewport())
+        {
+            Viewport->SetMouseCaptureMode(EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown);
+        }
+    }
 }

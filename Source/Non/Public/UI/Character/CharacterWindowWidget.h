@@ -68,7 +68,9 @@ public:
     void OnAttributeChanged(const struct FOnAttributeChangeData& Data);
 
 private:
-    TArray<FDelegateHandle> AttributeChangeHandles;
+    TWeakObjectPtr<class UAbilitySystemComponent> BoundASC;
+    void BindStatDelegates();
+    void UnbindStatDelegates();
 
     UPROPERTY(BlueprintReadOnly, meta = (AllowPrivateAccess = "true"))
     TObjectPtr<UInventoryComponent> OwnerInventory = nullptr;

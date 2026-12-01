@@ -466,6 +466,7 @@ void ABossCharacter::ApplyPhase_Implementation(int32 TargetPhase)
         // 2. 몽타주 재생 및 몽타주 완전 종료 델리게이트 바인딩 (초 단위 계산 0개!)
         if (PhaseData.bUseTransitionMontage && PhaseData.TransitionMontage)
         {
+            CurrentSkillDamageScale = 1.f; // 전환 포효는 기본 배율
             if (HasAuthority())
             {
                 Multicast_PlayBossSkillMontage(PhaseData.TransitionMontage, 1.0f);
@@ -539,6 +540,18 @@ void ABossCharacter::EndPhaseTransition()
     }
 }
 
+void ABossCharacter::OnRep_AttackDownShown()
+{
+    Super::OnRep_AttackDownShown();
+    for (TObjectIterator<UInGameHUD> Itr; Itr; ++Itr)
+    {
+        if (Itr->GetWorld() == GetWorld())
+        {
+            Itr->SetBossName(bAttackDownShown ? FString::Printf(TEXT("%s (무력화)"), *GetEnemyName()) : GetEnemyName());
+        }
+    }
+}
+
 void ABossCharacter::OnUIZoneOverlapBegin(UPrimitiveComponent* OverlappedComp, AActor* OtherActor, 
                                   UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, 
                                   bool bFromSweep, const FHitResult& SweepResult)
@@ -554,6 +567,10 @@ void ABossCharacter::OnUIZoneOverlapBegin(UPrimitiveComponent* OverlappedComp, A
                     float MaxHP = GetAttributeSet() ? GetAttributeSet()->GetMaxHP() : 1.f;
                     float CurHP = GetAttributeSet() ? GetAttributeSet()->GetHP() : 1.f;
                     Itr->ShowBossFrame(true, GetEnemyName(), CurHP, MaxHP);
+                    if (bAttackDownShown)
+                    {
+                        Itr->SetBossName(FString::Printf(TEXT("%s (무력화)"), *GetEnemyName()));
+                    }
                 }
             }
             UpdateGroggyHUD();

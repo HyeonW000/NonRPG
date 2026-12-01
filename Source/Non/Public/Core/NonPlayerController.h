@@ -53,7 +53,7 @@ struct FNonSpawnCharacterData {
   int32 Gold = 0;
 
   UPROPERTY(BlueprintReadOnly)
-  int32 SkillPoints = 0;
+  int32 BonusSkillPoints = 0;
 
   UPROPERTY(BlueprintReadOnly)
   TArray<FSkillLevelSaveEntry> SkillLevels;
@@ -208,6 +208,8 @@ protected:
   // 입력 핸들러
   // 잡힘 등으로 행동 입력(이동, 공격, 회피, 가드, 점프, 퀵슬롯, 상호작용, 무기 전환)을 막아야 하는 상태인지
   bool IsActionInputBlocked() const;
+  // 전투 입력(공격, 가드, 회피, 퀵슬롯, 무기 전환)을 막아야 하는 상태인지: 위 + 대화·상점 중
+  bool IsCombatInputBlocked() const;
 
   void OnMove(const FInputActionValue &Value);
   void OnLook(const FInputActionValue &Value);

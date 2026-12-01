@@ -8,6 +8,7 @@
 
 #include "Blueprint/SlateBlueprintLibrary.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
@@ -63,42 +64,78 @@ void UDraggableWindowBase::NativeConstruct()
         TitleIcon->SetBrushFromTexture(TitleIconTexture);
     }
 
-    // 1. 창을 닫았다가 다시 열었을 때 마지막 드래그 위치 복원
+    bDragging = false;
+    LastViewSize = FVector2D::ZeroVector;
+    LoadWindowPos();
+
+    // 마지막으로 옮긴 위치, 없으면 기본 위치 (화면 안으로 맞추는 것은 NativeTick)
     if (LastWindowPos.X >= 0.f && LastWindowPos.Y >= 0.f)
     {
-        SetAnchorsInViewport(FAnchors(0.f, 0.f, 0.f, 0.f));
-        SetAlignmentInViewport(FVector2D(0.f, 0.f));
-        SetPositionInViewport(LastWindowPos, /*bRemoveDPIScale=*/false);
+        ApplyWindowPos(LastWindowPos);
     }
-    // 2. 드래그 이력은 없지만, 기본 초기 위치가 유효하게 지정되어 있다면 해당 위치 적용
     else if (DefaultWindowPos.X >= 0.f && DefaultWindowPos.Y >= 0.f)
     {
-        SetAnchorsInViewport(FAnchors(0.f, 0.f, 0.f, 0.f));
-        SetAlignmentInViewport(FVector2D(0.f, 0.f));
-        SetPositionInViewport(DefaultWindowPos, /*bRemoveDPIScale=*/false);
+        ApplyWindowPos(DefaultWindowPos);
     }
 }
 
-void UDraggableWindowBase::NativeOnMouseEnter(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+namespace
 {
-    Super::NativeOnMouseEnter(InGeometry, InMouseEvent);
-    if (UIManager.IsValid())
+    const TCHAR* WindowLayoutSection = TEXT("/Script/Non.WindowLayout");
+}
+
+void UDraggableWindowBase::LoadWindowPos()
+{
+    if (bPosLoaded || !GConfig)
     {
-        UIManager->NotifyWindowHover(this, /*bHovered=*/true);
+        return;
+    }
+    bPosLoaded = true;
+    FVector2D Saved;
+    if (GConfig->GetVector2D(WindowLayoutSection, *GetClass()->GetName(), Saved, GGameUserSettingsIni))
+    {
+        LastWindowPos = Saved;
     }
 }
 
-void UDraggableWindowBase::NativeOnMouseLeave(const FPointerEvent& InMouseEvent)
+void UDraggableWindowBase::EndDrag()
 {
-    Super::NativeOnMouseLeave(InMouseEvent);
-    if (UIManager.IsValid())
+    bDragging = false;
+    if (GConfig && LastWindowPos.X >= 0.f && LastWindowPos.Y >= 0.f)
     {
-        UIManager->NotifyWindowHover(this, /*bHovered=*/false);
+        GConfig->SetVector2D(WindowLayoutSection, *GetClass()->GetName(), LastWindowPos, GGameUserSettingsIni);
+        GConfig->Flush(false, GGameUserSettingsIni);
     }
+}
+
+FVector2D UDraggableWindowBase::GetViewSize() const
+{
+    const float Scale = UWidgetLayoutLibrary::GetViewportScale(this);
+    return Scale > 0.f ? UWidgetLayoutLibrary::GetViewportSize(const_cast<UDraggableWindowBase*>(this)) / Scale : FVector2D::ZeroVector;
+}
+
+void UDraggableWindowBase::ApplyWindowPos(const FVector2D& Pos)
+{
+    SetAnchorsInViewport(FAnchors(0.f, 0.f, 0.f, 0.f));
+    SetAlignmentInViewport(FVector2D(0.f, 0.f));
+    SetPositionInViewport(Pos, /*bRemoveDPIScale=*/false);
+}
+
+FVector2D UDraggableWindowBase::ClampPos(const FVector2D& Pos, const FGeometry& Geometry) const
+{
+    const FVector2D ViewSize = GetViewSize();
+    return ViewSize.IsNearlyZero() ? Pos
+        : UNonUIManagerComponent::ClampToViewport(Pos, ViewSize, FVector2D(Geometry.GetLocalSize()));
 }
 
 FReply UDraggableWindowBase::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
+    // 창 어디를 눌러도 맨 앞으로
+    if (UIManager.IsValid())
+    {
+        UIManager->RaiseWindow(this);
+    }
+
     if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
     {
         // ── Close 버튼 클릭일 때만 처리 ──
@@ -106,11 +143,7 @@ FReply UDraggableWindowBase::NativeOnPreviewMouseButtonDown(const FGeometry& InG
         {
             if (APlayerController* PC = GetOwningPlayer())
             {
-                FInputModeGameAndUI Mode;
-                Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-                Mode.SetHideCursorDuringCapture(false);
-                Mode.SetWidgetToFocus(nullptr);
-                PC->SetInputMode(Mode);
+                UIViewportUtils::SetGameAndUIInput(PC);
             }
 
             if (TSharedPtr<SViewport> Viewport = UIViewportUtils::GetGameViewportSViewport(GetWorld()))
@@ -138,25 +171,14 @@ FReply UDraggableWindowBase::NativeOnMouseButtonDown(const FGeometry& InGeometry
         if (UWorld* World = GetWorld())
         {
             FVector2D DummyPixel;
-            
-            // [중요] BringToFront() 호출로 인해 RemoveFromParent -> AddToViewport가 일어날 때 
-            // Slate 지오메트리 캐시가 초기화되므로, ZOrder를 올리기 전에 현재 위젯의 실제 뷰포트 위치를 먼저 캐싱합니다.
             USlateBlueprintLibrary::AbsoluteToViewport(World, InGeometry.GetAbsolutePosition(), DummyPixel, DragStartWindowPos);
             
             // 드래그 시작 시 마우스 뷰포트 좌표 구하기
             USlateBlueprintLibrary::AbsoluteToViewport(World, InMouseEvent.GetScreenSpacePosition(), DummyPixel, DragStartMousePos);
         }
 
-        // ZOrder 갱신
-        if (UIManager.IsValid())
-        {
-            UIManager->BringToFront(this);
-        }
-
-        // 뷰포트에 다시 붙은 직후 원래 위치로 즉시 설정하여 1프레임 깜빡임(0,0으로 튐) 방지
-        SetAnchorsInViewport(FAnchors(0.f, 0.f, 0.f, 0.f));
-        SetAlignmentInViewport(FVector2D(0.f, 0.f));
-        SetPositionInViewport(DragStartWindowPos, /*bRemoveDPIScale=*/false);
+        // 앵커를 왼쪽 위로 맞춤 (맨 앞으로 올리는 것은 NativeOnPreviewMouseButtonDown)
+        ApplyWindowPos(DragStartWindowPos);
 
         if (UWorld* World = GetWorld())
         {
@@ -164,11 +186,7 @@ FReply UDraggableWindowBase::NativeOnMouseButtonDown(const FGeometry& InGeometry
 
             if (APlayerController* PC = GetOwningPlayer())
             {
-                FInputModeGameAndUI Mode;
-                Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-                Mode.SetHideCursorDuringCapture(false);
-                Mode.SetWidgetToFocus(nullptr);
-                PC->SetInputMode(Mode);
+                UIViewportUtils::SetGameAndUIInput(PC);
             }
 
             // 마우스 캡처 시작
@@ -194,7 +212,7 @@ FReply UDraggableWindowBase::NativeOnMouseButtonUp(const FGeometry& InGeometry, 
 {
     if (bDragging && InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
     {
-        bDragging = false;
+        EndDrag();
 
         if (TSharedPtr<SWidget> ThisSlate = GetCachedWidget())
         {
@@ -211,7 +229,26 @@ void UDraggableWindowBase::NativeTick(const FGeometry& MyGeometry, float InDelta
 {
     Super::NativeTick(MyGeometry, InDeltaTime);
 
+    // 처음 보일 때와 화면 크기가 바뀔 때: 원하는 위치를 화면 안으로 맞춤
+    const FVector2D ViewSize = GetViewSize();
+    if (!ViewSize.Equals(LastViewSize, 0.5f) && !MyGeometry.GetLocalSize().IsNearlyZero())
+    {
+        LastViewSize = ViewSize;
+        const FVector2D Pos = LastWindowPos.X >= 0.f && LastWindowPos.Y >= 0.f ? LastWindowPos : DefaultWindowPos;
+        if (Pos.X >= 0.f && Pos.Y >= 0.f)
+        {
+            ApplyWindowPos(ClampPos(Pos, MyGeometry));
+        }
+    }
+
     if (!bDragging) return;
+
+    // 버튼을 뗀 것을 놓쳤으면(Alt+Tab, 드래그 중 창 닫기 등) 드래그를 끝낸다
+    if (!FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::LeftMouseButton))
+    {
+        EndDrag();
+        return;
+    }
 
     if (UWorld* World = GetWorld())
     {
@@ -223,15 +260,11 @@ void UDraggableWindowBase::NativeTick(const FGeometry& MyGeometry, float InDelta
         // 드래그 시작 시점 대비 마우스 이동 델타값
         const FVector2D Delta = CurMouseViewport - DragStartMousePos;
 
-        // 최종 새 위치 계산
-        const FVector2D NewPos = DragStartWindowPos + Delta;
+        // 최종 새 위치 (화면 밖으로 나가지 않게)
+        const FVector2D NewPos = ClampPos(DragStartWindowPos + Delta, MyGeometry);
 
         LastWindowPos = NewPos; // 드래그 중인 최종 위치 저장
-
-        // 위치 적용 (DPI 스케일링이 알아서 처리되도록 bRemoveDPIScale=false 설정)
-        SetAnchorsInViewport(FAnchors(0.f, 0.f, 0.f, 0.f));
-        SetAlignmentInViewport(FVector2D(0.f, 0.f));
-        SetPositionInViewport(NewPos, /*bRemoveDPIScale=*/false);
+        ApplyWindowPos(NewPos);
     }
 }
 
@@ -258,11 +291,7 @@ void UDraggableWindowBase::OnClosePressed()
 {
     if (APlayerController* PC = GetOwningPlayer())
     {
-        FInputModeGameAndUI Mode;
-        Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-        Mode.SetHideCursorDuringCapture(false);
-        Mode.SetWidgetToFocus(nullptr);
-        PC->SetInputMode(Mode);
+        UIViewportUtils::SetGameAndUIInput(PC);
     }
 
     if (TSharedPtr<SViewport> Viewport = UIViewportUtils::GetGameViewportSViewport(GetWorld()))

@@ -567,6 +567,10 @@ void UPartyComponent::Server_SyncMyStats_Implementation(float CurrentHP, float M
             Member.MaxHP = MaxHP;
             Member.CurrentMP = CurrentMP;
             Member.MaxMP = MaxMP;
+            if (const ANonCharacterBase* MyChar = Cast<ANonCharacterBase>(MyPC->GetPawn()))
+            {
+                Member.JobClass = MyChar->DefaultJobClass; // 든 무기에 따라 바뀜
+            }
             bUpdated = true;
             break;
         }

@@ -132,6 +132,7 @@ void USaveGameSubsystem::FillSaveData(UNonSaveGame* SaveInst, ANonCharacterBase*
     if (USkillManagerComponent* SkillMgr = NonChar->FindComponentByClass<USkillManagerComponent>())
     {
         SaveInst->SkillPoints = SkillMgr->GetSkillPoints();
+        SaveInst->BonusSkillPoints = SkillMgr->GetBonusSkillPoints();
         SaveInst->JobClass = SkillMgr->GetJobClass();
         SaveInst->SkillLevels = SkillMgr->GetSkillLevelMap();
     }
@@ -310,7 +311,7 @@ void USaveGameSubsystem::LoadGame()
         if (USkillManagerComponent* SkillMgr = NonChar->FindComponentByClass<USkillManagerComponent>())
         {
             SkillMgr->SetJobClass(LoadInst->JobClass);
-            SkillMgr->SetSkillPoints(LoadInst->SkillPoints);
+            SkillMgr->RestoreBonusSkillPoints(LoadInst->BonusSkillPoints);
             SkillMgr->RestoreSkillLevels(LoadInst->SkillLevels);
         }
 

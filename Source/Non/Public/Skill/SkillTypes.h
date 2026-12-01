@@ -233,6 +233,10 @@ struct FSkillBuffInfo
     UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (EditCondition = "bHasBuff", EditConditionHides))
     TSubclassOf<UGameplayEffect> BuffEffect;
 
+    /** 아군에게는 다른 버프를 줄 때 (비어 있으면 BuffEffect와 같음). 예: 불퇴 */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (EditCondition = "bHasBuff", EditConditionHides))
+    TSubclassOf<UGameplayEffect> AllyBuffEffect;
+
     /** 버프 적용 반경 (cm 단위, 0 = 나 자신만 적용, 1000 = 주변 10m 내 아군/파티원에게도 광역 적용!) */
     UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (EditCondition = "bHasBuff", EditConditionHides))
     float BuffRadius = 0.f;
@@ -271,6 +275,18 @@ struct FSkillStatusEffectInfo
     /** 레벨별 상태이상 수치/계수 */
     UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (EditCondition = "bHasStatusEffect", EditConditionHides))
     TArray<float> StatusEffectValues;
+
+    /** 적중한 적의 공격력을 잠시 낮추는가? (무력화. 보스에게도 통함) */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly)
+    bool bHasAttackDown = false;
+
+    /** 레벨별 공격력 감소 비율 (0.1 = 10% 감소) */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (EditCondition = "bHasAttackDown", EditConditionHides))
+    TArray<float> AttackDownRatios;
+
+    /** 레벨별 공격력 감소 시간 (초). 비어 있으면 5초 */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (EditCondition = "bHasAttackDown", EditConditionHides))
+    TArray<float> AttackDownDurations;
 };
 
 /** 도발 설정 (설계서 6장): 시전 순간 반경 안의 몬스터가 시전자를 노림 (보스, 쉬는 몬스터 포함. 싸우지 않는 몬스터는 벽 너머 제외) */

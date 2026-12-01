@@ -45,6 +45,9 @@ protected:
         bool bReplicateEndAbility,
         bool bWasCancelled) override;
 
+    /** 비용·쿨타임이 확정된 직후, 몽타주 재생 전 (서버와 본인 화면 양쪽). 스킬마다 다른 효과를 여기에 */
+    virtual void OnSkillCommitted() {}
+
     /** 몽타주 정상 종료 델리게이트 */
     UFUNCTION()
     void OnMontageFinished();

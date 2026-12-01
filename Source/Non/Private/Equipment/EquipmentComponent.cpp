@@ -25,6 +25,7 @@
 #include "Ability/NonAttributeSet.h"
 #include "Ability/GE_SkillEffects.h"
 #include "Core/NonPlayerController.h"
+#include "Skill/SkillManagerComponent.h"
 #include "Core/NonUIManagerComponent.h"
 
 static FName GetDefaultSocketForSlot(EEquipmentSlot Slot); // Forward decl
@@ -96,7 +97,7 @@ bool UEquipmentComponent::EquipFromInventory(UInventoryComponent *Inv,
   if (!Inv)
     return false;
 
-  // 전투 중에도 장비 교체 가능 (2026-11-26 변경. 이전 설계서 3.2는 비전투 상태에서만 허용)
+  // 전투 중에도 장비 교체 가능 (2026-11-26). 단 주무기는 같은 종류끼리만 (CanEquip, NON-DIS-14)
 
   UInventoryItem *Item = Inv->GetAt(FromIndex);
   if (!Item)
@@ -156,9 +157,31 @@ bool UEquipmentComponent::EquipItem(UInventoryItem *Item,
   return EquipInternal(Item, Target);
 }
 
+bool UEquipmentComponent::IsMainWeaponLocked(const UInventoryItem *NewMain) const {
+  const ANonCharacterBase *Char = Cast<ANonCharacterBase>(GetOwner());
+  if (!Char || Char->IsDead() || !Char->IsInCombat())
+    return false;
+  if (!NewMain)
+    return true;
+
+  const USkillManagerComponent *Skills = Char->FindComponentByClass<USkillManagerComponent>();
+  return Skills && USkillManagerComponent::GetTreeForWeaponType(NewMain->CachedRow.WeaponType) != Skills->GetJobClass();
+}
+
+void UEquipmentComponent::NotifyMainWeaponLocked() const {
+  const APawn *Pawn = Cast<APawn>(GetOwner());
+  ANonPlayerController *PC = (Pawn && Pawn->HasAuthority()) ? Cast<ANonPlayerController>(Pawn->GetController()) : nullptr;
+  if (PC)
+    PC->Client_AddSystemMessage(TEXT("전투 중에는 같은 종류의 무기로만 바꿀 수 있습니다."));
+}
+
 bool UEquipmentComponent::Unequip(EEquipmentSlot Slot) {
   if (!Equipped.Contains(Slot))
     return false;
+  if (Slot == EEquipmentSlot::WeaponMain && IsMainWeaponLocked(nullptr)) {
+    NotifyMainWeaponLocked();
+    return false;
+  }
 
   UnequipInternal(Slot);
   return true;
@@ -168,11 +191,15 @@ bool UEquipmentComponent::UnequipToInventory(EEquipmentSlot Slot,
                                              int32 &OutInventoryIndex) {
   OutInventoryIndex = INDEX_NONE;
 
-  // 전투 중에도 장비 해제 가능 (2026-11-26 변경. 이전 설계서 3.2는 비전투 상태에서만 허용)
+  // 전투 중에도 장비 해제 가능 (2026-11-26). 단 주무기는 뺄 수 없음 (NON-DIS-14)
 
   UInventoryItem *Cur = GetEquippedItemBySlot(Slot);
   if (!Cur)
     return false;
+  if (Slot == EEquipmentSlot::WeaponMain && IsMainWeaponLocked(nullptr)) {
+    NotifyMainWeaponLocked();
+    return false;
+  }
 
   // 인벤이 없으면 일단 그냥 해제(아이템 유실 방지 목적이면 false를 리턴하는
   // 선택지도 가능)
@@ -284,6 +311,21 @@ bool UEquipmentComponent::CanEquip(const UInventoryItem *Item,
   // 슬롯 호환
   if (TargetSlot == EEquipmentSlot::None) {
     OutFailReason = FText::FromString(TEXT("No target slot"));
+    return false;
+  }
+
+  // 전투 중에는 무기 종류를 바꿀 수 없음
+  bool bLocked = false;
+  if (TargetSlot == EEquipmentSlot::WeaponMain) {
+    bLocked = IsMainWeaponLocked(Item);
+  } else if (TargetSlot == EEquipmentSlot::WeaponSub) {
+    // 보조 무기를 끼면 양손 무기가 빠지므로 같은 규칙
+    const UInventoryItem *Main = GetEquippedItemBySlot(EEquipmentSlot::WeaponMain);
+    bLocked = Main && OccupiesOffhand(Main) && IsMainWeaponLocked(nullptr);
+  }
+  if (bLocked) {
+    OutFailReason = FText::FromString(TEXT("전투 중에는 같은 종류의 무기로만 바꿀 수 있습니다."));
+    NotifyMainWeaponLocked();
     return false;
   }
 
