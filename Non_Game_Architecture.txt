@@ -10,7 +10,7 @@
 ## 0. 변경 요약
 ### v3.28 (2026-12-01) — 도력, UI 클릭
 * 자원 이름 [변경]: MP 법력 → 도력 (5장 1). 화면 글자와 문서만 바뀌고 코드 이름(MP)은 그대로.
-* UI 클릭 [구현]: 커서가 보일 때 UI 위 클릭은 게임으로 가지 않는다(공격, 가드). 창을 연 채 UI 밖을 클릭하면 커서만 숨고, 다음 클릭부터 공격. UI 위인지는 클릭한 순간 화면에서 직접 확인 (UNonUIManagerComponent::IsScreenPosOverUI). 로그 [UIClick]. 커서가 나와 있으면 오른쪽 클릭은 가드가 아님. 대화·상점 중에는 전투 입력(공격, 가드, 회피, 퀵슬롯, 무기 전환)을 막고 커서도 유지 (IsCombatInputBlocked).
+* UI 클릭 [구현]: 커서가 보일 때 UI 위 클릭은 게임으로 가지 않는다(공격, 가드). 창을 연 채 UI 밖을 클릭하면 커서만 숨고, 다음 클릭부터 공격. UI 위인지는 클릭한 순간 화면에서 직접 확인 (UNonUIManagerComponent::IsScreenPosOverUI). 로그 [UIClick]. 커서가 나와 있으면 오른쪽 클릭도 가드가 아니라 왼쪽 클릭과 같음. 대화·상점 중에는 전투 입력(공격, 가드, 회피, 퀵슬롯, 무기 전환)을 막고 커서도 유지 (IsCombatInputBlocked).
 * 드래그 창 (UDraggableWindowBase) [구현]: 창 어디를 눌러도 맨 앞으로 (RaiseWindow, 내용을 다시 초기화하지 않음), 화면 밖으로 나가지 않음, 버튼을 뗀 것을 놓쳐도(Alt+Tab 등) 드래그가 끝남. 다시 열 때 내용을 새로 만들지 않음. 옮긴 위치는 이 PC의 GameUserSettings.ini([/Script/Non.WindowLayout])에 창마다 저장, 해상도가 바뀌면 화면 안으로 맞춤.
 * 입력 모드는 UIViewportUtils::SetGameAndUIInput / SetGameOnlyInput 하나로 바꾼다. NoCapture는 쓰지 않음 (엔진이 더블클릭만 게임에 전달).
 

@@ -801,6 +801,25 @@ bool ANonPlayerController::Server_Interact_Validate(AActor* TargetActor) {
   return true;
 }
 
+// 커서가 나와 있을 때의 클릭: UI 위면 무시, 밖이면 커서만 숨김
+static void HideCursorIfOutsideUI(ANonPlayerController *PC, const TCHAR *Button) {
+  const APawn *P = PC->GetPawn();
+  const UNonUIManagerComponent *UIMan =
+      P ? P->FindComponentByClass<UNonUIManagerComponent>() : nullptr;
+  const bool bOverUI = UIMan && UIMan->IsCursorOverUI();
+  UE_LOG(LogTemp, Log, TEXT("[UIClick] %s, 커서 보임, UI 위=%d -> %s"), Button, bOverUI ? 1 : 0,
+         bOverUI ? TEXT("무시") : TEXT("커서 숨김"));
+  if (bOverUI) {
+    return;
+  }
+  // 클릭 처리 도중에 입력 모드를 바꾸면 화면 회전이 멈출 수 있어 클릭이 끝난 뒤(0.02초)에 바꾼다
+  FTimerHandle TempHandle;
+  TWeakObjectPtr<ANonPlayerController> WeakThis(PC);
+  PC->GetWorldTimerManager().SetTimer(TempHandle, [WeakThis]() {
+    UIViewportUtils::SetGameOnlyInput(WeakThis.Get());
+  }, 0.02f, false);
+}
+
 void ANonPlayerController::OnAttack(const FInputActionValue &Value) {
   if (IsCombatInputBlocked()) {
     return;
@@ -811,27 +830,7 @@ void ANonPlayerController::OnAttack(const FInputActionValue &Value) {
   }
 
   if (bShowMouseCursor) {
-    bool bOverUI = false;
-    if (APawn *P = GetPawn()) {
-      if (UNonUIManagerComponent *UIMan =
-              P->FindComponentByClass<UNonUIManagerComponent>()) {
-        bOverUI = UIMan->IsCursorOverUI();
-      }
-    }
-
-    UE_LOG(LogTemp, Log, TEXT("[UIClick] 커서 보임, UI 위=%d -> %s"), bOverUI ? 1 : 0,
-           bOverUI ? TEXT("무시") : TEXT("커서 숨김"));
-    if (!bOverUI) {
-      // [New Fix] 마우스 클릭(Pressed) 처리 도중에 즉각 SetInputMode를 하면 Slate 입력 이벤트 스트림이 꼬여서 
-      // 화면 회전이 먹통이 되는 고질적 문제를 해결하기 위해, 클릭이 완결된 다음 프레임(0.02초 뒤)에 비동기로 안전하게 인풋을 복구합니다.
-      if (UWorld* World = GetWorld()) {
-        FTimerHandle TempHandle;
-        TWeakObjectPtr<ANonPlayerController> WeakThis(this);
-        World->GetTimerManager().SetTimer(TempHandle, [WeakThis]() {
-          UIViewportUtils::SetGameOnlyInput(WeakThis.Get());
-        }, 0.02f, false);
-      }
-    }
+    HideCursorIfOutsideUI(this, TEXT("왼쪽"));
     return;
   }
 
@@ -964,8 +963,9 @@ void ANonPlayerController::OnGuardPressed(
   if (!CachedChar)
     return;
 
-  // 커서가 나와 있으면 오른쪽 클릭은 가드로 보지 않는다
+  // 커서가 나와 있으면 가드가 아니라 왼쪽 클릭과 같게 커서만 숨긴다
   if (bShowMouseCursor) {
+    HideCursorIfOutsideUI(this, TEXT("오른쪽"));
     return;
   }
 
